@@ -15,6 +15,7 @@ router.get('/my', glimpseController.getMyGlimpses);
 router.post('/:id/view', glimpseController.recordView);
 router.post('/:id/like', glimpseController.likeGlimpse);
 router.post('/:id/tremble', glimpseController.trembleGlimpse);
+router.get('/:id/comments', glimpseController.getGlimpseComments);
 router.post('/:id/comment', glimpseController.commentGlimpse);
 
 export default router;

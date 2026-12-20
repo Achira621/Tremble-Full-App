@@ -497,6 +497,8 @@ class TrembleAPI {
     // Glimpses
     glimpses = {
         getMy: async (): Promise<ApiResponse<any[]>> => { return this.request('/api/glimpses/my'); },
+        getComments: async (id: string): Promise<ApiResponse<any[]>> => { return this.request(`/api/glimpses/${id}/comments`); },
+        comment: async (id: string, content: string): Promise<ApiResponse<any>> => { return this.request(`/api/glimpses/${id}/comment`, { method: 'POST', body: JSON.stringify({ content }) }); },
         getFeed: async (limit = 20): Promise<ApiResponse<any[]>> => {
             return this.request(`/api/glimpses/feed?limit=${limit}`);
         },

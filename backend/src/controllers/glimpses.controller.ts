@@ -228,16 +228,19 @@ export const likeGlimpse = async (req: AuthRequest, res: Response, next: NextFun
             await insforge.database.from('glimpses').update({ likes: currentLikes + 1 }).eq('id', id);
             liked = true;
 
-            // Notify Creator
+            // Notify Creator (matching real notifications schema, non-fatal)
             if (glimpse.user_id !== userId) {
-                await insforge.database.from('notifications').insert([{
-                    recipient_id: glimpse.user_id,
-                    sender_id: userId,
-                    type: 'like',
-                    title: 'New Like',
-                    message: 'Someone liked your glimpse!',
-                    data: { glimpseId: id }
-                }]);
+                try {
+                    await insforge.database.from('notifications').insert([{
+                        user_id: glimpse.user_id,
+                        sender_id: userId,
+                        type: 'like',
+                        content: 'Someone liked your glimpse!',
+                        related_id: id,
+                    }]);
+                } catch {
+                    // non-fatal
+                }
             }
         }
 
@@ -274,18 +277,52 @@ export const trembleGlimpse = async (req: AuthRequest, res: Response, next: Next
              }
 
              if (glimpse && glimpse.user_id !== userId) {
-                 await insforge.database.from('notifications').insert([{
-                     recipient_id: glimpse.user_id,
-                     sender_id: userId,
-                     type: 'tremble',
-                     title: 'You Got Trembled! ',
-                     message: 'Someone super-liked your glimpse!',
-                     data: { glimpseId: id }
-                 }]);
+                 try {
+                     await insforge.database.from('notifications').insert([{
+                         user_id: glimpse.user_id,
+                         sender_id: userId,
+                         type: 'tremble',
+                         content: 'Someone trembled your glimpse!',
+                         related_id: id,
+                     }]);
+                 } catch {
+                     // non-fatal
+                 }
              }
         }
 
-        res.status(200).json({ success: true, matched: false });
+        const { data: updatedGlimpse } = await insforge.database.from('glimpses').select('trembles').eq('id', id).single();
+        res.status(200).json({ success: true, matched: false, trembles: updatedGlimpse?.trembles || 0 });
+    } catch (error) {
+        next(error);
+    }
+};
+
+export const getGlimpseComments = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+        const { id } = req.params;
+        const { data: rows, error } = await insforge.database
+            .from('glimpse_comments')
+            .select('id, content, created_at, user:users!user_id(id, username, full_name, profile_photo)')
+            .eq('glimpse_id', id)
+            .order('created_at', { ascending: true })
+            .limit(200);
+
+        if (error) throw error;
+
+        const formatted = (rows || []).map((c: any) => ({
+            id: c.id,
+            content: c.content,
+            createdAt: c.created_at,
+            user: {
+                id: c.user?.id,
+                username: c.user?.username,
+                name: c.user?.full_name || c.user?.username || 'User',
+                profilePhoto: c.user?.profile_photo || null,
+            },
+        }));
+
+        res.status(200).json({ success: true, data: formatted });
     } catch (error) {
         next(error);
     }
@@ -297,20 +334,43 @@ export const commentGlimpse = async (req: AuthRequest, res: Response, next: Next
         const { content } = req.body;
         const userId = req.user.id;
 
+        if (!content || !String(content).trim()) {
+            res.status(400).json({ success: false, error: 'Comment cannot be empty' });
+            return;
+        }
+
         const { data: comments, error: commentError } = await insforge.database.from('glimpse_comments').insert([{
             glimpse_id: id,
             user_id: userId,
-            content
+            content: String(content).trim(),
         }]).select();
 
         if (commentError) throw commentError;
 
         const { data: glimpse } = await insforge.database.from('glimpses').select('comments').eq('id', id).single();
+        const newCount = (glimpse?.comments || 0) + 1;
         if (glimpse) {
-            await insforge.database.from('glimpses').update({ comments: (glimpse.comments || 0) + 1 }).eq('id', id);
+            await insforge.database.from('glimpses').update({ comments: newCount }).eq('id', id);
         }
 
-        res.status(201).json({ success: true, data: comments ? comments[0] : null });
+        const { data: author } = await insforge.database.from('users').select('id, username, full_name, profile_photo').eq('id', userId).single();
+        const saved = comments ? comments[0] : null;
+
+        res.status(201).json({
+            success: true,
+            data: saved ? {
+                id: saved.id,
+                content: saved.content,
+                createdAt: saved.created_at,
+                user: {
+                    id: author?.id || userId,
+                    username: author?.username,
+                    name: author?.full_name || author?.username || 'You',
+                    profilePhoto: author?.profile_photo || null,
+                },
+            } : null,
+            commentCount: newCount,
+        });
     } catch (error) {
         next(error);
     }

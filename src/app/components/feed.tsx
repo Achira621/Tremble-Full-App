@@ -18,6 +18,7 @@ interface GlimpsePost {
       artist: string;
     };
     likes: number;
+    trembles?: number;
     commentCount: number;
     createdAt: string;
   };
@@ -44,7 +45,9 @@ export function Feed({ currentUserName, currentUserPhoto }: FeedProps) {
   const [newPostCaption, setNewPostCaption] = useState('');
   const [newPostPhoto, setNewPostPhoto] = useState('');
   const [activeComments, setActiveComments] = useState<string | null>(null);
+  const [commentsByGlimpse, setCommentsByGlimpse] = useState<Record<string, any[]>>({});
   const [commentText, setCommentText] = useState('');
+  const [postingComment, setPostingComment] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -115,21 +118,70 @@ export function Feed({ currentUserName, currentUserPhoto }: FeedProps) {
     const post = posts[postIndex];
     const newHasTrembled = !post.hasTrembled;
 
-    setPosts(posts.map((p, i) => 
-      i === postIndex 
-        ? { ...p, hasTrembled: newHasTrembled } 
+    setPosts(prev => prev.map((p, i) =>
+      i === postIndex
+        ? {
+            ...p,
+            hasTrembled: newHasTrembled,
+            glimpse: { ...p.glimpse, trembles: (p.glimpse.trembles || 0) + (newHasTrembled ? 1 : -1) }
+          }
         : p
     ));
 
     try {
-      await api.glimpses.tremble(glimpseId);
+      const res: any = await api.glimpses.tremble(glimpseId);
+      if (res.success && typeof res.trembles === 'number') {
+        setPosts(prev => prev.map(p =>
+          p.glimpse.id === glimpseId ? { ...p, glimpse: { ...p.glimpse, trembles: res.trembles } } : p
+        ));
+      }
     } catch (err) {
       console.error('Failed to tremble glimpse:', err);
-      setPosts(posts.map((p, i) => 
-        i === postIndex 
-          ? { ...p, hasTrembled: post.hasTrembled } 
-          : p
+      setPosts(prev => prev.map((p, i) =>
+        i === postIndex ? { ...p, hasTrembled: post.hasTrembled, glimpse: post.glimpse } : p
       ));
+    }
+  };
+
+  const toggleComments = async (glimpseId: string) => {
+    if (activeComments === glimpseId) {
+      setActiveComments(null);
+      return;
+    }
+    setActiveComments(glimpseId);
+    setCommentText('');
+    try {
+      const res = await api.glimpses.getComments(glimpseId);
+      if (res.success && Array.isArray(res.data)) {
+        setCommentsByGlimpse(prev => ({ ...prev, [glimpseId]: res.data! }));
+      }
+    } catch (err) {
+      console.error('Failed to load comments:', err);
+    }
+  };
+
+  const handleSubmitComment = async (glimpseId: string) => {
+    const text = commentText.trim();
+    if (!text || postingComment) return;
+    setPostingComment(true);
+    try {
+      const res: any = await api.glimpses.comment(glimpseId, text);
+      if (res.success && res.data) {
+        setCommentsByGlimpse(prev => ({
+          ...prev,
+          [glimpseId]: [...(prev[glimpseId] || []), res.data],
+        }));
+        setPosts(prev => prev.map(p =>
+          p.glimpse.id === glimpseId
+            ? { ...p, glimpse: { ...p.glimpse, commentCount: res.commentCount ?? (p.glimpse.commentCount || 0) + 1 } }
+            : p
+        ));
+        setCommentText('');
+      }
+    } catch (err) {
+      console.error('Failed to post comment:', err);
+    } finally {
+      setPostingComment(false);
     }
   };
 
@@ -249,7 +301,7 @@ export function Feed({ currentUserName, currentUserPhoto }: FeedProps) {
   }
 
   return (
-    <div className="h-full bg-gradient-to-br from-pink-50 via-purple-50 to-blue-50">
+    <div className="h-full overflow-y-auto bg-gradient-to-br from-pink-50 via-purple-50 to-blue-50">
       {/* Header */}
       <div className="sticky top-0 bg-white/80 backdrop-blur-lg border-b border-gray-200 z-10">
         <div className="max-w-2xl mx-auto px-4 py-4 flex items-center justify-between">
@@ -277,9 +329,9 @@ export function Feed({ currentUserName, currentUserPhoto }: FeedProps) {
                 className="w-10 h-10 rounded-full object-cover"
               />
               <div className="flex-1">
-                <p className="font-semibold text-gray-900">{post.user.name}</p>
+                <p className="font-semibold text-gray-900">{post.user.name || post.user.username || 'User'}</p>
                 <p className="text-xs text-gray-500">
-                  {post.glimpse.location?.city || ''} • {formatTime(post.glimpse.createdAt)}
+                  {post.user.username ? `@${post.user.username}` : ''}{post.user.username ? ' • ' : ''}{formatTime(post.glimpse.createdAt)}
                 </p>
               </div>
             </div>
@@ -304,25 +356,32 @@ export function Feed({ currentUserName, currentUserPhoto }: FeedProps) {
                   />
                 </button>
                 <button
-                  onClick={() => setActiveComments(activeComments === post.glimpse.id ? null : post.glimpse.id)}
+                  onClick={() => toggleComments(post.glimpse.id)}
                   className="hover:scale-110 transition-transform"
+                  title="Comments"
                 >
-                  <MessageCircle size={24} className="text-gray-700" />
+                  <MessageCircle size={24} className={activeComments === post.glimpse.id ? 'text-purple-600' : 'text-gray-700'} />
                 </button>
                 <button
                   onClick={() => handleTremble(post.glimpse.id)}
-                  className={`hover:scale-110 transition-transform ${post.hasTrembled ? 'text-purple-500' : 'text-gray-700'}`}
+                  className={`hover:scale-110 transition-transform flex items-center gap-1 ${post.hasTrembled ? 'text-purple-600' : 'text-gray-700'}`}
                   title="Tremble"
                 >
                   <span className="text-lg">✨</span>
+                  {(post.glimpse.trembles || 0) > 0 && (
+                    <span className="text-xs font-semibold">{post.glimpse.trembles}</span>
+                  )}
                 </button>
                 <button className="hover:scale-110 transition-transform ml-auto">
                   <Send size={24} className="text-gray-700" />
                 </button>
               </div>
 
-              {/* Likes */}
-              <p className="font-semibold text-sm text-gray-900">{post.glimpse.likes} likes</p>
+              {/* Likes & Trembles */}
+              <p className="font-semibold text-sm text-gray-900">
+                {post.glimpse.likes} likes
+                {(post.glimpse.trembles || 0) > 0 ? ` · ${post.glimpse.trembles} trembles` : ''}
+              </p>
 
               {/* Caption */}
               <p className="text-sm">
@@ -341,13 +400,59 @@ export function Feed({ currentUserName, currentUserPhoto }: FeedProps) {
               )}
 
               {/* Comments */}
-              {post.glimpse.commentCount > 0 && !activeComments && (
+              {post.glimpse.commentCount > 0 && activeComments !== post.glimpse.id && (
                 <button
-                  onClick={() => setActiveComments(post.glimpse.id)}
+                  onClick={() => toggleComments(post.glimpse.id)}
                   className="text-sm text-gray-500 hover:text-gray-700"
                 >
                   View all {post.glimpse.commentCount} comments
                 </button>
+              )}
+
+              {activeComments === post.glimpse.id && (
+                <div className="pt-2 border-t border-gray-100 space-y-2">
+                  <div className="max-h-48 overflow-y-auto space-y-2">
+                    {(commentsByGlimpse[post.glimpse.id] || []).length === 0 ? (
+                      <p className="text-xs text-gray-400">No comments yet — be the first!</p>
+                    ) : (
+                      (commentsByGlimpse[post.glimpse.id] || []).map((c: any) => (
+                        <div key={c.id} className="flex items-start gap-2 text-sm">
+                          <img
+                            src={c.user?.profilePhoto || `https://i.pravatar.cc/150?u=${c.user?.id}`}
+                            alt={c.user?.name || 'User'}
+                            className="w-6 h-6 rounded-full object-cover mt-0.5 flex-shrink-0"
+                          />
+                          <div className="flex-1 bg-gray-50 rounded-xl px-3 py-1.5">
+                            <span className="font-semibold text-gray-900 mr-1.5">{c.user?.name || c.user?.username}</span>
+                            <span className="text-gray-700">{c.content}</span>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleSubmitComment(post.glimpse.id);
+                    }}
+                    className="flex items-center gap-2 pt-1"
+                  >
+                    <input
+                      type="text"
+                      value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                      placeholder="Write a comment..."
+                      className="flex-1 px-3 py-2 rounded-full bg-gray-100 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!commentText.trim() || postingComment}
+                      className="px-4 py-2 rounded-full bg-gradient-to-r from-pink-500 to-purple-600 text-white text-xs font-semibold disabled:opacity-40"
+                    >
+                      {postingComment ? '...' : 'Post'}
+                    </button>
+                  </form>
+                </div>
               )}
             </div>
           </div>
