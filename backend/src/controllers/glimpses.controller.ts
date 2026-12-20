@@ -88,7 +88,7 @@ export const getFeed = async (req: AuthRequest, res: Response, next: NextFunctio
         // 2. Fetch fresh glimpses (newest first so newly shared glimpses appear immediately)
         let query = insforge.database
             .from('glimpses')
-            .select('id, photo_url, caption, mood, location, music_track, views, likes, comments, trembles, created_at, user:users!user_id(id, username, full_name, profile_photo, age)')
+            .select('id, user_id, photo_url, caption, mood, location, music_track, views, likes, comments, trembles, created_at, user:users!user_id(id, username, full_name, profile_photo, age)')
             .eq('is_active', true)
             .gt('expires_at', new Date().toISOString())
             .order('created_at', { ascending: false })

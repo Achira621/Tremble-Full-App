@@ -277,7 +277,14 @@ class NeonQueryBuilder {
 
             if (this.operation === 'select') {
                 const spec = parseSelectSpec(this.selectStr);
-                const colSql = spec.selectAll ? '*' : spec.baseCols.map((c) => `"${c}"`).join(', ');
+                const colsToFetch = [...spec.baseCols];
+                if (!spec.selectAll) {
+                    for (const rel of spec.relations) {
+                        const fk = rel.fkCol || (rel.relTable === 'users' ? 'user_id' : `${rel.relTable.slice(0, -1)}_id`);
+                        if (!colsToFetch.includes(fk)) colsToFetch.push(fk);
+                    }
+                }
+                const colSql = spec.selectAll ? '*' : colsToFetch.map((c) => `"${c}"`).join(', ');
                 const { sql: whereSql, params } = this.buildWhere(1);
 
                 let count: number | null = null;
