@@ -20,7 +20,7 @@ import engagementRoutes from './routes/engagement.routes';
 import { errorHandler } from './middleware/error.middleware';
 import { apiLimiter } from './middleware/ratelimit.middleware';
 import { logger } from './utils/logger';
-import { insforge, isLocalDb } from './config/database'; // NEW db client
+import { insforge, isLocalDb, isNeonDb } from './config/database'; // NEW db client
 
 const app: Application = express();
 
@@ -33,9 +33,24 @@ app.use(helmet({
 })); // Set security headers
 app.use(hpp()); // Prevent HTTP parameter pollution
 
-// CORS (reflect origin so credentialed requests from Vercel web app work with local tunnel)
+// CORS (always allow localhost + Vercel app + configured CORS_ORIGIN)
+const allowedOrigins = (process.env.CORS_ORIGIN || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
 const corsOptions = {
-    origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true,
+    origin: (origin: string | undefined, cb: (err: Error | null, allow?: boolean) => void) => {
+        if (!origin) return cb(null, true);
+        if (
+            allowedOrigins.length === 0 ||
+            allowedOrigins.includes(origin) ||
+            /^https:\/\/tremble.*\.vercel\.app$/i.test(origin) ||
+            /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
+        ) {
+            return cb(null, true);
+        }
+        return cb(null, false);
+    },
     credentials: true,
 };
 app.use(cors(corsOptions));
@@ -94,6 +109,7 @@ app.get('/api/health', (_req: Request, res: Response) => {
         message: 'API server is running',
         env: {
             NODE_ENV: process.env.NODE_ENV,
+            hasDatabaseUrl: !!process.env.DATABASE_URL,
             hasInsforgeUrl: !!process.env.VITE_INSFORGE_URL,
             hasJwtSecret: !!process.env.JWT_SECRET,
         },
@@ -130,8 +146,8 @@ app.get('/api/db-status', async (_req: Request, res: Response) => {
         res.json({
             success: true,
             dbState: 'connected',
-            host: isLocalDb ? 'local-sqlite' : 'insforge-postgresql',
-            db: isLocalDb ? insforge.dbPath : 'public',
+            host: isNeonDb ? 'neon-postgres' : isLocalDb ? 'local-sqlite' : 'insforge-postgresql',
+            db: isNeonDb ? 'neondb' : isLocalDb ? insforge.dbPath : 'public',
         });
     } catch (err: any) {
         res.json({ success: false, dbState: 'disconnected', error: err.message });
