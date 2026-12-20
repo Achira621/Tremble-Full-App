@@ -41,6 +41,42 @@ function formatTime(iso?: string): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+function getHistoryKey(myId: string, otherId: string): string {
+  return `tremble_chat_history_${myId}_${otherId}`;
+}
+
+function loadCachedHistory(myId: string, otherId: string): Message[] {
+  try {
+    const raw = localStorage.getItem(getHistoryKey(myId, otherId));
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedHistory(myId: string, otherId: string, msgs: Message[]): void {
+  try {
+    localStorage.setItem(getHistoryKey(myId, otherId), JSON.stringify(msgs));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function mergeMessages(existing: Message[], incoming: Message[]): Message[] {
+  const byId = new Map<string, Message>();
+  for (const m of existing) {
+    const key = String(m.id || m._id || `${m.senderId}_${m.createdAt}`);
+    byId.set(key, m);
+  }
+  for (const m of incoming) {
+    const key = String(m.id || m._id || `${m.senderId}_${m.createdAt}`);
+    byId.set(key, m);
+  }
+  return Array.from(byId.values()).sort(
+    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+  );
+}
+
 export function Messages({ currentUserId }: MessagesProps) {
   const [conversations, setConversations] = useState<ChatItem[]>([]);
   const [people, setPeople] = useState<ChatUser[]>([]);
@@ -51,6 +87,8 @@ export function Messages({ currentUserId }: MessagesProps) {
   const [loadingThread, setLoadingThread] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
+  const [otherTyping, setOtherTyping] = useState(false);
+  const lastTypingSentRef = useRef<number>(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const loadSidebar = useCallback(async (silent = false) => {
@@ -83,17 +121,26 @@ export function Messages({ currentUserId }: MessagesProps) {
 
   const loadThread = useCallback(async (otherUserId: string, silent = false) => {
     try {
-      if (!silent) setLoadingThread(true);
-      const res = await api.messages.getMessages(otherUserId);
+      if (!silent) {
+        const cached = loadCachedHistory(currentUserId, otherUserId);
+        if (cached.length > 0) setThread(cached);
+        else setLoadingThread(true);
+      }
+      const res: any = await api.messages.getMessages(otherUserId);
       if (res.success && Array.isArray(res.data)) {
-        setThread(res.data);
+        setThread((prev) => {
+          const merged = mergeMessages(prev, res.data);
+          saveCachedHistory(currentUserId, otherUserId, merged);
+          return merged;
+        });
+        setOtherTyping(Boolean(res.otherUserTyping));
       }
     } catch (error) {
       console.error('Failed to load messages:', error);
     } finally {
       if (!silent) setLoadingThread(false);
     }
-  }, []);
+  }, [currentUserId]);
 
   // Initial load + periodic refresh for live conversations list
   useEffect(() => {
@@ -102,11 +149,12 @@ export function Messages({ currentUserId }: MessagesProps) {
     return () => clearInterval(timer);
   }, [loadSidebar]);
 
-  // Load selected thread + poll every 3s for real-time delivery on Vercel serverless
+  // Load selected thread + poll every 2.5s for live delivery & typing indicator
   useEffect(() => {
     if (!selectedUser) return;
+    setOtherTyping(false);
     loadThread(selectedUser.id);
-    const timer = setInterval(() => loadThread(selectedUser.id, true), 3000);
+    const timer = setInterval(() => loadThread(selectedUser.id, true), 2500);
     return () => clearInterval(timer);
   }, [selectedUser, loadThread]);
 
@@ -122,6 +170,16 @@ export function Messages({ currentUserId }: MessagesProps) {
     );
   };
 
+  const handleInputChange = (value: string) => {
+    setMessageText(value);
+    if (!selectedUser) return;
+    const now = Date.now();
+    if (value.trim() && now - lastTypingSentRef.current > 2000) {
+      lastTypingSentRef.current = now;
+      api.messages.setTyping(selectedUser.id, true);
+    }
+  };
+
   const handleSendMessage = async () => {
     const trimmed = messageText.trim();
     if (!trimmed || !selectedUser || sending) return;
@@ -132,8 +190,13 @@ export function Messages({ currentUserId }: MessagesProps) {
     try {
       const res = await api.messages.send(selectedUser.id, trimmed);
       if (res.success && res.data) {
-        setThread((prev) => [...prev, res.data as Message]);
+        setThread((prev) => {
+          const merged = mergeMessages(prev, [res.data as Message]);
+          saveCachedHistory(currentUserId, selectedUser.id, merged);
+          return merged;
+        });
         setMessageText('');
+        api.messages.setTyping(selectedUser.id, false);
         loadSidebar(true);
       } else {
         setSendError(res.error || 'Could not send message');
@@ -274,7 +337,13 @@ export function Messages({ currentUserId }: MessagesProps) {
               />
               <div>
                 <h2 className="font-semibold text-gray-900">{getDisplayName(selectedUser)}</h2>
-                <p className="text-xs text-gray-500">@{selectedUser.username || 'user'}</p>
+                <p className="text-xs text-gray-500">
+                  {otherTyping ? (
+                    <span className="text-purple-600 font-medium">typing...</span>
+                  ) : (
+                    `@${selectedUser.username || 'user'} · ${thread.length} saved`
+                  )}
+                </p>
               </div>
             </div>
 
@@ -317,6 +386,16 @@ export function Messages({ currentUserId }: MessagesProps) {
                   );
                 })
               )}
+              {otherTyping && (
+                <div className="flex justify-start">
+                  <div className="bg-white border border-gray-100 rounded-2xl rounded-bl-sm px-4 py-2.5 shadow-sm flex items-center gap-1.5">
+                    <span className="text-xs text-gray-500 mr-1">{getDisplayName(selectedUser)} is typing</span>
+                    <span className="w-1.5 h-1.5 bg-purple-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
+                    <span className="w-1.5 h-1.5 bg-purple-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
+                    <span className="w-1.5 h-1.5 bg-purple-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+                  </div>
+                </div>
+              )}
               <div ref={messagesEndRef} />
             </div>
 
@@ -335,7 +414,7 @@ export function Messages({ currentUserId }: MessagesProps) {
                 <input
                   type="text"
                   value={messageText}
-                  onChange={(e) => setMessageText(e.target.value)}
+                  onChange={(e) => handleInputChange(e.target.value)}
                   placeholder={`Message ${getDisplayName(selectedUser)}...`}
                   className="flex-1 px-4 py-2.5 rounded-full bg-gray-100 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
                 />

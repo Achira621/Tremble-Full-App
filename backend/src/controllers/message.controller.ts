@@ -114,7 +114,7 @@ export const getConversations = async (req: AuthRequest, res: Response): Promise
     }
 };
 
-// @desc    Get message history with another user (and mark incoming as read)
+// @desc    Get message history with another user (and mark incoming as read + return typing indicator)
 // @route   GET /api/messages/:otherUserId
 // @access  Private
 export const getMessagesWithUser = async (req: AuthRequest, res: Response): Promise<void> => {
@@ -127,7 +127,7 @@ export const getMessagesWithUser = async (req: AuthRequest, res: Response): Prom
             .select('*')
             .or(`sender_id.eq.${myId},receiver_id.eq.${myId}`)
             .order('created_at', { ascending: true })
-            .limit(500);
+            .limit(2000);
 
         if (error) throw error;
 
@@ -148,13 +148,81 @@ export const getMessagesWithUser = async (req: AuthRequest, res: Response): Prom
                 .in('id', unreadIds);
         }
 
+        // Check if the other user is actively typing (updated within last 5 seconds)
+        let otherUserTyping = false;
+        try {
+            const { data: typingRow } = await insforge.database
+                .from('typing_status')
+                .select('updated_at')
+                .eq('sender_id', otherUserId)
+                .eq('receiver_id', myId)
+                .single();
+            if (typingRow && typingRow.updated_at) {
+                const ageMs = Date.now() - new Date(typingRow.updated_at).getTime();
+                otherUserTyping = ageMs >= 0 && ageMs < 5000;
+            }
+        } catch {
+            otherUserTyping = false;
+        }
+
         res.status(200).json({
             success: true,
             data: thread.map(formatMessage),
+            otherUserTyping,
+            totalCount: thread.length,
         });
     } catch (error: any) {
         logger.error('Get messages error:', error);
         res.status(500).json({ success: false, error: error.message || 'Failed to load messages' });
+    }
+};
+
+// @desc    Update typing status (upsert timestamp so serverless polling sees live typing)
+// @route   POST /api/messages/typing
+// @access  Private
+export const setTypingStatus = async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+        const senderId = req.user.id;
+        const { receiverId, isTyping = true } = req.body;
+        if (!receiverId) {
+            res.status(400).json({ success: false, error: 'receiverId is required' });
+            return;
+        }
+
+        if (!isTyping) {
+            await insforge.database
+                .from('typing_status')
+                .delete()
+                .eq('sender_id', senderId)
+                .eq('receiver_id', receiverId);
+            res.status(200).json({ success: true });
+            return;
+        }
+
+        const now = new Date().toISOString();
+        const { data: existing } = await insforge.database
+            .from('typing_status')
+            .select('sender_id')
+            .eq('sender_id', senderId)
+            .eq('receiver_id', receiverId)
+            .single();
+
+        if (existing) {
+            await insforge.database
+                .from('typing_status')
+                .update({ updated_at: now })
+                .eq('sender_id', senderId)
+                .eq('receiver_id', receiverId);
+        } else {
+            await insforge.database
+                .from('typing_status')
+                .insert([{ sender_id: senderId, receiver_id: receiverId, updated_at: now }]);
+        }
+
+        res.status(200).json({ success: true });
+    } catch (error: any) {
+        // Non-fatal: typing indicator should never break chat
+        res.status(200).json({ success: false });
     }
 };
 

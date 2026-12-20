@@ -400,6 +400,7 @@ class TrembleAPI {
     // Messages
     messages = {
         getPeople: async (): Promise<ApiResponse<UserProfile[]>> => { return this.request('/api/messages/people'); },
+        setTyping: async (receiverId: string, isTyping: boolean): Promise<ApiResponse> => { return this.request('/api/messages/typing', { method: 'POST', body: JSON.stringify({ receiverId, isTyping }) }); },
         getConversations: async (): Promise<ApiResponse<Array<{
             conversation: Conversation;
             otherUser: UserProfile;

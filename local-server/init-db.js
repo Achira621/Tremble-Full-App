@@ -191,6 +191,13 @@ function initDatabase() {
             bucket TEXT NOT NULL,
             created_at TEXT
         );
+
+        CREATE TABLE IF NOT EXISTS typing_status (
+            sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            receiver_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (sender_id, receiver_id)
+        );
     `);
 
     return db;

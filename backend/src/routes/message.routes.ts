@@ -6,6 +6,7 @@ import {
     getMessagesWithUser,
     sendMessage,
     markAsRead,
+    setTypingStatus,
 } from '../controllers/message.controller';
 
 const router = Router();
@@ -15,6 +16,7 @@ router.use(protect);
 router.get('/people', getPeople);
 router.get('/conversations', getConversations);
 router.post('/send', sendMessage);
+router.post('/typing', setTypingStatus);
 router.put('/:messageId/read', markAsRead);
 router.get('/:otherUserId', getMessagesWithUser);
 
