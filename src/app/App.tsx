@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Home, Compass, MessageCircle, User, PlusCircle, X, Check } from 'lucide-react';
+import { Home, Compass, MessageCircle, User, PlusCircle, X, Check, ImagePlus, Trash2 } from 'lucide-react';
 import { Onboarding, UserProfile } from './components/onboarding';
 import { Discovery } from './components/discovery';
 import { Feed } from './components/feed';
@@ -55,6 +55,7 @@ export default function App() {
   const [editBio, setEditBio] = useState('');
   const [editInterests, setEditInterests] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
 
   const fetchMatchesCount = async () => {
@@ -175,6 +176,53 @@ export default function App() {
     setEditInterests((userProfile.interests || []).join(', '));
     setSaveMessage('');
     setActiveModal('edit');
+  };
+
+  const handleAddProfilePhoto = async (file: File) => {
+    if (!userProfile || uploadingPhoto) return;
+    setUploadingPhoto(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      const base = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+      const uploadUrl =
+        typeof window !== 'undefined' &&
+        window.location.hostname !== 'localhost' &&
+        window.location.hostname !== '127.0.0.1' &&
+        (!base || base.includes('localhost'))
+          ? '/api/media/upload'
+          : `${base}/api/media/upload`;
+
+      const res = await fetch(uploadUrl, { method: 'POST', body: formData });
+      const result = await res.json();
+      const uploadedUrl = result?.data?.url;
+      if (!result.success || !uploadedUrl) {
+        alert(result.error || 'Photo upload failed');
+        return;
+      }
+
+      const nextPhotos = [...(userProfile.photos || []), uploadedUrl];
+      const saveRes = await api.users.updateProfile({ photos: nextPhotos } as any);
+      if (saveRes.success) {
+        setUserProfile({ ...userProfile, photos: nextPhotos });
+      } else {
+        alert(saveRes.error || 'Failed to save photo to profile');
+      }
+    } catch {
+      alert('Photo upload failed');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleRemoveProfilePhoto = async (indexToRemove: number) => {
+    if (!userProfile) return;
+    const nextPhotos = (userProfile.photos || []).filter((_, i) => i !== indexToRemove);
+    const saveRes = await api.users.updateProfile({ photos: nextPhotos } as any);
+    if (saveRes.success) {
+      setUserProfile({ ...userProfile, photos: nextPhotos });
+    }
   };
 
   const handleSaveProfile = async () => {
@@ -313,6 +361,39 @@ export default function App() {
                     className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500"
                   />
                 </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-500 uppercase block mb-2">Photos</label>
+                  <div className="grid grid-cols-4 gap-2">
+                    {(userProfile.photos || []).map((photo, i) => (
+                      <div key={i} className="relative aspect-square rounded-xl overflow-hidden bg-gray-100">
+                        <img src={photo} alt={`Photo ${i + 1}`} className="w-full h-full object-cover" />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveProfilePhoto(i)}
+                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-red-600"
+                          title="Remove photo"
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      </div>
+                    ))}
+                    <label className="aspect-square rounded-xl border-2 border-dashed border-purple-300 text-purple-600 flex flex-col items-center justify-center cursor-pointer hover:bg-purple-50 transition-colors">
+                      <ImagePlus size={18} />
+                      <span className="text-[10px] mt-1 font-medium">{uploadingPhoto ? '...' : 'Add'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={uploadingPhoto}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleAddProfilePhoto(f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
                 {saveMessage && (
                   <p className="text-sm font-medium text-purple-600 flex items-center gap-1">
                     {saveMessage === 'Saved!' && <Check size={16} />}
@@ -438,25 +519,61 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Photos Grid */}
+                {/* Photos Grid (always supports adding & removing more photos) */}
                 <div>
-                  <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">
-                    Photos
-                  </h2>
-                  {userProfile.photos.length > 0 ? (
-                    <div className="grid grid-cols-3 gap-3">
-                      {userProfile.photos.map((photo, i) => (
+                  <div className="flex items-center justify-between mb-3">
+                    <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">
+                      Photos ({userProfile.photos.length})
+                    </h2>
+                    <label className="text-xs font-semibold text-purple-600 hover:text-purple-700 cursor-pointer flex items-center gap-1">
+                      <ImagePlus size={14} />
+                      {uploadingPhoto ? 'Uploading...' : 'Add Photo'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={uploadingPhoto}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleAddProfilePhoto(f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-3 gap-3">
+                    {userProfile.photos.map((photo, i) => (
+                      <div key={i} className="relative group aspect-square rounded-2xl overflow-hidden bg-gray-100">
                         <img
-                          key={i}
                           src={photo}
                           alt={`Photo ${i + 1}`}
-                          className="aspect-square rounded-2xl object-cover"
+                          className="w-full h-full object-cover"
                         />
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-gray-400">No photos uploaded yet.</p>
-                  )}
+                        <button
+                          onClick={() => handleRemoveProfilePhoto(i)}
+                          title="Remove photo"
+                          className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-600"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    ))}
+                    <label className="aspect-square rounded-2xl border-2 border-dashed border-purple-300 text-purple-600 flex flex-col items-center justify-center cursor-pointer hover:bg-purple-50 transition-colors">
+                      <ImagePlus size={24} />
+                      <span className="text-xs font-medium mt-1">{uploadingPhoto ? 'Uploading...' : 'Add Photo'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={uploadingPhoto}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleAddProfilePhoto(f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
                 </div>
                 {/* My Glimpses Grid */}
                 <div className="mt-6">

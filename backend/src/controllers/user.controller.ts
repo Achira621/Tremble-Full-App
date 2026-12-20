@@ -76,11 +76,23 @@ export const updateProfile = async (req: AuthRequest, res: Response): Promise<vo
             return;
         }
 
-        const { fullName, bio } = req.body;
+        const { fullName, name, bio, age, interests, photos, profile_photo } = req.body;
 
         const updateData: any = {};
-        if (fullName) updateData.full_name = fullName;
+        if (fullName || name) updateData.full_name = fullName || name;
         if (bio !== undefined) updateData.bio = bio;
+        if (age !== undefined && age !== null && !Number.isNaN(Number(age))) {
+            updateData.age = Number(age);
+        }
+        if (Array.isArray(interests)) {
+            updateData.interests = interests;
+        }
+        if (Array.isArray(photos)) {
+            updateData.photos = photos;
+            updateData.profile_photo = profile_photo || photos[0] || null;
+        } else if (profile_photo !== undefined) {
+            updateData.profile_photo = profile_photo;
+        }
         updateData.updated_at = new Date().toISOString();
 
         const { data: user, error } = await insforge.database
