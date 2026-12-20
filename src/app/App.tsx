@@ -291,7 +291,7 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen flex flex-col relative">
+    <div className="h-dvh h-screen flex flex-col relative overflow-hidden">
       {/* Version Badge */}
       <div className="absolute top-2 left-2 z-[100] bg-black/50 text-white text-[10px] px-2 py-1 rounded-full pointer-events-none">
         v1.1.0
@@ -462,7 +462,7 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <div className="flex-1 overflow-hidden">
+      <div className="flex-1 min-h-0 overflow-hidden">
         {currentView === 'feed' && (
           <Feed
             key={feedRefreshKey}
@@ -483,7 +483,7 @@ export default function App() {
         )}
         {currentView === 'profile' && (
           <div className="h-full bg-gradient-to-br from-pink-50 via-purple-50 to-blue-50 overflow-y-auto">
-            <div className="max-w-2xl mx-auto p-6 space-y-6">
+            <div className="max-w-2xl mx-auto p-6 pb-24 space-y-6">
               {/* Profile Header */}
               <div className="bg-white rounded-3xl p-6 shadow-lg">
                 <div className="flex items-start gap-4 mb-6">
@@ -665,7 +665,7 @@ export default function App() {
       </div>
 
       {/* Bottom Navigation */}
-      <nav className="bg-white border-t border-gray-200 safe-bottom">
+      <nav className="shrink-0 relative z-50 bg-white border-t border-gray-200 safe-bottom">
         <div className="flex items-center justify-around h-16 max-w-2xl mx-auto px-4 relative">
           <button
             onClick={() => setCurrentView('feed')}
