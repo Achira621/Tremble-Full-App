@@ -89,13 +89,16 @@ export function Onboarding({ onComplete }: OnboardingProps) {
     try {
       setRegistering(true);
 
-      // Register user with backend
+      // Register user with backend (including bio, interests, and uploaded photos!)
       const response = await api.auth.register({
         email,
         username: profile.name.toLowerCase().replace(/\s+/g, ''),
         password,
         name: profile.name,
         age: profile.age,
+        bio: profile.bio || '',
+        interests: profile.interests || [],
+        photos: photos,
       });
 
       console.log('Registration response:', response);
@@ -177,16 +180,18 @@ export function Onboarding({ onComplete }: OnboardingProps) {
                     setRegistering(true);
                     const response = await api.auth.login(email, password);
                     if (response.success && response.data) {
-                      // Use data directly from login response - no extra API call needed!
+                      const u: any = response.data.user;
+                      const rawPhotos = Array.isArray(u.photos) ? u.photos : [];
+                      const photoUrls = rawPhotos.map((p: any) => (typeof p === 'string' ? p : p?.url)).filter(Boolean);
                       const userData = {
-                        id: response.data.user.id,
-                        name: response.data.user.fullName || response.data.user.name || 'User',
-                        age: 25, // Default age - will be fetched later if needed
-                        bio: '',
-                        bioText: '',
-                        interests: [] as string[],
-                        photos: response.data.user.photos || [],
-                        vibeBadges: [] as string[],
+                        id: u.id,
+                        name: u.fullName || u.name || u.username || 'User',
+                        age: u.age || 25,
+                        bio: u.bio || '',
+                        bioText: u.bio || '',
+                        interests: Array.isArray(u.interests) ? u.interests : [],
+                        photos: photoUrls,
+                        vibeBadges: Array.isArray(u.vibeBadges) ? u.vibeBadges : [],
                       };
                       onComplete(userData);
                     } else {

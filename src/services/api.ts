@@ -236,6 +236,9 @@ class TrembleAPI {
             password: string;
             name: string;
             age: number;
+            bio?: string;
+            interests?: string[];
+            photos?: string[];
         }): Promise<ApiResponse<AuthResponse>> => {
             const response = await this.request<AuthResponse>('/api/auth/signup', {
                 method: 'POST',
@@ -493,6 +496,7 @@ class TrembleAPI {
 
     // Glimpses
     glimpses = {
+        getMy: async (): Promise<ApiResponse<any[]>> => { return this.request('/api/glimpses/my'); },
         getFeed: async (limit = 20): Promise<ApiResponse<any[]>> => {
             return this.request(`/api/glimpses/feed?limit=${limit}`);
         },

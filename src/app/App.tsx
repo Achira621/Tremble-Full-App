@@ -42,6 +42,7 @@ export default function App() {
   const [passes, setPasses] = useState<any[]>([]);
   const [superLikes, setSuperLikes] = useState<any[]>([]);
   const [matchesCount, setMatchesCount] = useState(0);
+  const [myGlimpses, setMyGlimpses] = useState<any[]>([]);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [feedRefreshKey, setFeedRefreshKey] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
@@ -64,6 +65,17 @@ export default function App() {
       }
     } catch {
       // keep existing count
+    }
+  };
+
+  const fetchMyGlimpses = async () => {
+    try {
+      const res = await api.glimpses.getMy();
+      if (res.success && Array.isArray(res.data)) {
+        setMyGlimpses(res.data);
+      }
+    } catch {
+      // keep existing glimpses
     }
   };
 
@@ -90,6 +102,7 @@ export default function App() {
             });
             setHasCompletedOnboarding(true);
             fetchMatchesCount();
+            fetchMyGlimpses();
           } else {
             // Token expired or invalid
             TokenManager.removeToken();
@@ -118,6 +131,7 @@ export default function App() {
     setUserProfile(profile);
     setHasCompletedOnboarding(true);
     fetchMatchesCount();
+    fetchMyGlimpses();
   };
 
   const handleLogout = () => {
@@ -129,6 +143,7 @@ export default function App() {
     setPasses([]);
     setSuperLikes([]);
     setMatchesCount(0);
+    setMyGlimpses([]);
   };
 
   const handleLike = (profile: any) => {
@@ -241,6 +256,7 @@ export default function App() {
           onSuccess={() => {
             setShowUploadModal(false);
             setFeedRefreshKey((k) => k + 1);
+            fetchMyGlimpses();
             setCurrentView('feed');
           }}
         />
@@ -440,6 +456,38 @@ export default function App() {
                     </div>
                   ) : (
                     <p className="text-sm text-gray-400">No photos uploaded yet.</p>
+                  )}
+                </div>
+                {/* My Glimpses Grid */}
+                <div className="mt-6">
+                  <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">
+                    My Glimpses ({myGlimpses.length})
+                  </h2>
+                  {myGlimpses.length > 0 ? (
+                    <div className="grid grid-cols-3 gap-3">
+                      {myGlimpses.map((g: any) => (
+                        <div key={g.id} className="relative aspect-[3/4] rounded-2xl overflow-hidden bg-gray-100">
+                          {g.photo_url || g.media_url ? (
+                            <img
+                              src={g.photo_url || g.media_url}
+                              alt={g.caption || 'Glimpse'}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center p-2 text-center text-xs text-gray-500">
+                              {g.caption || 'Glimpse'}
+                            </div>
+                          )}
+                          {g.caption && (
+                            <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/70 to-transparent p-2">
+                              <p className="text-[11px] text-white truncate">{g.caption}</p>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-gray-400">No glimpses uploaded yet — tap + below to post one.</p>
                   )}
                 </div>
               </div>
