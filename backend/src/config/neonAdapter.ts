@@ -349,6 +349,8 @@ class NeonQueryBuilder {
     }
 }
 
+const aliasToHash = new Map<string, string>();
+
 export const neonClient = {
     isNeon: true,
     database: {
@@ -362,13 +364,15 @@ export const neonClient = {
                 async upload(fileName: string, fileData: any) {
                     try {
                         const stored = await storeNeonMedia(fileData);
+                        aliasToHash.set(fileName, stored.hash);
                         return { data: { path: fileName, hash: stored.hash, url: stored.url, deduplicated: stored.deduplicated }, error: null };
                     } catch (err: any) {
                         return { data: null, error: { message: err.message } };
                     }
                 },
                 getPublicUrl(fileName: string) {
-                    return `/api/media/${fileName}`;
+                    const hash = aliasToHash.get(fileName);
+                    return hash ? `/api/media/${hash}` : `/api/media/${fileName}`;
                 },
             };
         },
