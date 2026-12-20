@@ -1,5 +1,18 @@
 import { useState, useEffect } from 'react';
-import { Home, Compass, MessageCircle, User, PlusCircle, X, Check, ImagePlus, Trash2 } from 'lucide-react';
+import {
+  Home,
+  Compass,
+  MessageCircle,
+  BookOpen,
+  PlusCircle,
+  X,
+  Check,
+  ImagePlus,
+  Trash2,
+  Globe,
+  Lock,
+  Plus,
+} from 'lucide-react';
 import { Onboarding, UserProfile } from './components/onboarding';
 import { Discovery } from './components/discovery';
 import { Feed } from './components/feed';
@@ -8,7 +21,7 @@ import { CreateGlimpseModal } from './components/CreateGlimpseModal';
 import { TokenManager } from '../services/api';
 import api from '../services/api';
 
-type View = 'feed' | 'discover' | 'messages' | 'profile';
+type View = 'feed' | 'discover' | 'messages' | 'frontpage';
 
 interface UserSettings {
   privateProfile: boolean;
@@ -42,13 +55,14 @@ export default function App() {
   const [passes, setPasses] = useState<any[]>([]);
   const [superLikes, setSuperLikes] = useState<any[]>([]);
   const [matchesCount, setMatchesCount] = useState(0);
-  const [myGlimpses, setMyGlimpses] = useState<any[]>([]);
+  const [books, setBooks] = useState<any[]>([]);
+  const [selectedBookId, setSelectedBookId] = useState<string>('');
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [feedRefreshKey, setFeedRefreshKey] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Settings / Edit Profile modals
-  const [activeModal, setActiveModal] = useState<'edit' | 'privacy' | 'notifications' | null>(null);
+  // Modals
+  const [activeModal, setActiveModal] = useState<'edit' | 'privacy' | 'notifications' | 'newBook' | null>(null);
   const [settings, setSettings] = useState<UserSettings>(loadSettings);
   const [editName, setEditName] = useState('');
   const [editAge, setEditAge] = useState('');
@@ -58,6 +72,13 @@ export default function App() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
 
+  // New book form
+  const [newBookTitle, setNewBookTitle] = useState('');
+  const [newBookEmoji, setNewBookEmoji] = useState('📖');
+  const [newBookDesc, setNewBookDesc] = useState('');
+  const [newBookPublic, setNewBookPublic] = useState(true);
+  const [creatingBook, setCreatingBook] = useState(false);
+
   const fetchMatchesCount = async () => {
     try {
       const res = await api.matches.getMatches();
@@ -65,22 +86,22 @@ export default function App() {
         setMatchesCount(res.data.length);
       }
     } catch {
-      // keep existing count
+      // ignore
     }
   };
 
-  const fetchMyGlimpses = async () => {
+  const fetchMyBooks = async () => {
     try {
-      const res = await api.glimpses.getMy();
+      const res = await api.books.getMy();
       if (res.success && Array.isArray(res.data)) {
-        setMyGlimpses(res.data);
+        setBooks(res.data);
+        setSelectedBookId((prev) => prev || (res.data[0]?.id ?? ''));
       }
     } catch {
-      // keep existing glimpses
+      // ignore
     }
   };
 
-  // Load real session & profile from backend on mount (persisted in localStorage)
   useEffect(() => {
     const checkSession = async () => {
       const token = TokenManager.getToken();
@@ -103,13 +124,11 @@ export default function App() {
             });
             setHasCompletedOnboarding(true);
             fetchMatchesCount();
-            fetchMyGlimpses();
+            fetchMyBooks();
           } else {
-            // Token expired or invalid
             TokenManager.removeToken();
           }
         } catch {
-          // Network blip: keep user logged in instead of forcing logout
           setHasCompletedOnboarding(true);
           setUserProfile({
             id: 'session',
@@ -132,7 +151,7 @@ export default function App() {
     setUserProfile(profile);
     setHasCompletedOnboarding(true);
     fetchMatchesCount();
-    fetchMyGlimpses();
+    fetchMyBooks();
   };
 
   const handleLogout = () => {
@@ -144,7 +163,8 @@ export default function App() {
     setPasses([]);
     setSuperLikes([]);
     setMatchesCount(0);
-    setMyGlimpses([]);
+    setBooks([]);
+    setSelectedBookId('');
   };
 
   const handleLike = (profile: any) => {
@@ -184,7 +204,6 @@ export default function App() {
     try {
       const formData = new FormData();
       formData.append('file', file);
-
       const base = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
       const uploadUrl =
         typeof window !== 'undefined' &&
@@ -206,8 +225,6 @@ export default function App() {
       const saveRes = await api.users.updateProfile({ photos: nextPhotos } as any);
       if (saveRes.success) {
         setUserProfile({ ...userProfile, photos: nextPhotos });
-      } else {
-        alert(saveRes.error || 'Failed to save photo to profile');
       }
     } catch {
       alert('Photo upload failed');
@@ -241,7 +258,7 @@ export default function App() {
         age: parsedAge,
         bio: editBio.trim(),
         interests: parsedInterests,
-      });
+      } as any);
       if (res.success) {
         setUserProfile({
           ...userProfile,
@@ -254,13 +271,48 @@ export default function App() {
         setSaveMessage('Saved!');
         setTimeout(() => setActiveModal(null), 500);
       } else {
-        setSaveMessage(res.error || 'Could not save profile');
+        setSaveMessage(res.error || 'Could not save Frontpage');
       }
     } catch {
       setSaveMessage('Network error while saving');
     } finally {
       setSavingProfile(false);
     }
+  };
+
+  const handleCreateBook = async () => {
+    if (!newBookTitle.trim() || creatingBook) return;
+    setCreatingBook(true);
+    try {
+      const res = await api.books.create({
+        title: newBookTitle.trim(),
+        emoji: newBookEmoji.trim() || '📖',
+        description: newBookDesc.trim(),
+        isPublic: newBookPublic,
+      });
+      if (res.success && res.data) {
+        setBooks((prev) => [...prev, res.data]);
+        setSelectedBookId(res.data.id);
+        setNewBookTitle('');
+        setNewBookDesc('');
+        setNewBookEmoji('📖');
+        setActiveModal(null);
+      }
+    } finally {
+      setCreatingBook(false);
+    }
+  };
+
+  const handleTogglePageVisibility = async (pageId: string, currentPublic: boolean) => {
+    const nextPublic = !currentPublic;
+    setBooks((prev) =>
+      prev.map((b) => ({
+        ...b,
+        pages: b.pages.map((p: any) => (p.id === pageId ? { ...p, isPublic: nextPublic } : p)),
+      }))
+    );
+    await api.glimpses.toggleVisibility(pageId, nextPublic);
+    setFeedRefreshKey((k) => k + 1);
   };
 
   const toggleSetting = (key: keyof UserSettings) => {
@@ -277,10 +329,10 @@ export default function App() {
 
   if (isLoading) {
     return (
-      <div className="h-screen flex items-center justify-center bg-gradient-to-br from-pink-50 via-purple-50 to-blue-50">
+      <div className="h-screen flex items-center justify-center bg-[#FBF6EE]">
         <div className="text-center">
-          <div className="w-16 h-16 border-4 border-purple-600 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-          <p className="text-gray-600">Loading...</p>
+          <div className="w-12 h-12 border-4 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+          <p className="text-stone-600 font-serif">Opening your books...</p>
         </div>
       </div>
     );
@@ -290,112 +342,80 @@ export default function App() {
     return <Onboarding onComplete={handleOnboardingComplete} />;
   }
 
+  const activeBook = books.find((b) => b.id === selectedBookId) || books[0];
+
   return (
-    <div className="h-dvh h-screen flex flex-col relative overflow-hidden">
+    <div className="h-dvh h-screen flex flex-col relative overflow-hidden bg-[#FBF6EE]">
       {/* Version Badge */}
-      <div className="absolute top-2 left-2 z-[100] bg-black/50 text-white text-[10px] px-2 py-1 rounded-full pointer-events-none">
-        v1.1.0
+      <div className="absolute top-2 left-2 z-[100] bg-stone-900/60 text-white text-[10px] px-2 py-0.5 rounded-full pointer-events-none">
+        v2.0
       </div>
 
-      {/* Upload Modal */}
+      {/* Two-Part Glimpse Studio (Daily Collage Page + Special Moment) */}
       {showUploadModal && (
         <CreateGlimpseModal
           onClose={() => setShowUploadModal(false)}
           onSuccess={() => {
             setShowUploadModal(false);
             setFeedRefreshKey((k) => k + 1);
-            fetchMyGlimpses();
+            fetchMyBooks();
             setCurrentView('feed');
           }}
         />
       )}
 
-      {/* Edit Profile / Privacy / Notifications Modals */}
+      {/* Modals: Edit Frontpage, New Book, Privacy, Notifications */}
       {activeModal && (
-        <div className="fixed inset-0 z-[200] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-6 relative">
+        <div className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#FFFDF8] border border-amber-200 rounded-3xl shadow-2xl w-full max-w-md p-6 relative max-h-[90vh] overflow-y-auto">
             <button
               onClick={() => setActiveModal(null)}
-              className="absolute top-4 right-4 p-2 rounded-full hover:bg-gray-100"
+              className="absolute top-4 right-4 p-2 rounded-full hover:bg-amber-100 text-stone-600"
             >
               <X size={20} />
             </button>
 
             {activeModal === 'edit' && (
               <div className="space-y-4">
-                <h2 className="text-xl font-bold text-gray-900">Edit Profile</h2>
+                <h2 className="text-xl font-serif font-bold text-stone-900">Edit Frontpage</h2>
                 <div>
-                  <label className="text-xs font-semibold text-gray-500 uppercase">Name</label>
+                  <label className="text-xs font-semibold text-stone-500 uppercase">Name</label>
                   <input
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
-                    className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                    className="w-full mt-1 px-4 py-2.5 rounded-xl bg-white border border-amber-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-gray-500 uppercase">Age</label>
+                  <label className="text-xs font-semibold text-stone-500 uppercase">Age</label>
                   <input
                     type="number"
                     min={18}
                     max={120}
                     value={editAge}
                     onChange={(e) => setEditAge(e.target.value)}
-                    className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                    className="w-full mt-1 px-4 py-2.5 rounded-xl bg-white border border-amber-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-gray-500 uppercase">Bio</label>
+                  <label className="text-xs font-semibold text-stone-500 uppercase">Frontpage Bio</label>
                   <textarea
                     rows={3}
                     value={editBio}
                     onChange={(e) => setEditBio(e.target.value)}
-                    className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                    className="w-full mt-1 px-4 py-2.5 rounded-xl bg-white border border-amber-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-gray-500 uppercase">Interests (comma separated)</label>
+                  <label className="text-xs font-semibold text-stone-500 uppercase">Interests (comma separated)</label>
                   <input
                     value={editInterests}
                     onChange={(e) => setEditInterests(e.target.value)}
-                    placeholder="Photography, Music, Travel"
-                    className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                    className="w-full mt-1 px-4 py-2.5 rounded-xl bg-white border border-amber-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
                   />
                 </div>
-                <div>
-                  <label className="text-xs font-semibold text-gray-500 uppercase block mb-2">Photos</label>
-                  <div className="grid grid-cols-4 gap-2">
-                    {(userProfile.photos || []).map((photo, i) => (
-                      <div key={i} className="relative aspect-square rounded-xl overflow-hidden bg-gray-100">
-                        <img src={photo} alt={`Photo ${i + 1}`} className="w-full h-full object-cover" />
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveProfilePhoto(i)}
-                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-red-600"
-                          title="Remove photo"
-                        >
-                          <Trash2 size={11} />
-                        </button>
-                      </div>
-                    ))}
-                    <label className="aspect-square rounded-xl border-2 border-dashed border-purple-300 text-purple-600 flex flex-col items-center justify-center cursor-pointer hover:bg-purple-50 transition-colors">
-                      <ImagePlus size={18} />
-                      <span className="text-[10px] mt-1 font-medium">{uploadingPhoto ? '...' : 'Add'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        disabled={uploadingPhoto}
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (f) handleAddProfilePhoto(f);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
-                  </div>
-                </div>
                 {saveMessage && (
-                  <p className="text-sm font-medium text-purple-600 flex items-center gap-1">
+                  <p className="text-sm font-medium text-amber-700 flex items-center gap-1">
                     {saveMessage === 'Saved!' && <Check size={16} />}
                     {saveMessage}
                   </p>
@@ -403,32 +423,75 @@ export default function App() {
                 <button
                   onClick={handleSaveProfile}
                   disabled={savingProfile}
-                  className="w-full py-3 rounded-xl bg-gradient-to-r from-pink-500 to-purple-600 text-white font-semibold disabled:opacity-60"
+                  className="w-full py-3 rounded-xl bg-stone-900 text-white font-semibold disabled:opacity-60"
                 >
-                  {savingProfile ? 'Saving...' : 'Save Changes'}
+                  {savingProfile ? 'Saving...' : 'Save Frontpage'}
+                </button>
+              </div>
+            )}
+
+            {activeModal === 'newBook' && (
+              <div className="space-y-4">
+                <h2 className="text-xl font-serif font-bold text-stone-900">Create a New Book</h2>
+                <div className="flex gap-2">
+                  <input
+                    value={newBookEmoji}
+                    onChange={(e) => setNewBookEmoji(e.target.value)}
+                    className="w-16 text-center text-xl px-2 py-2.5 rounded-xl bg-white border border-amber-200"
+                    maxLength={2}
+                  />
+                  <input
+                    value={newBookTitle}
+                    onChange={(e) => setNewBookTitle(e.target.value)}
+                    placeholder="Book title (e.g. Recipes, Sketchbook)"
+                    className="flex-1 px-4 py-2.5 rounded-xl bg-white border border-amber-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  />
+                </div>
+                <textarea
+                  rows={2}
+                  value={newBookDesc}
+                  onChange={(e) => setNewBookDesc(e.target.value)}
+                  placeholder="Short note about this book..."
+                  className="w-full px-4 py-2.5 rounded-xl bg-white border border-amber-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                />
+                <label className="flex items-center justify-between p-3 rounded-xl bg-amber-50 cursor-pointer">
+                  <span className="text-sm text-stone-800">Make this book public</span>
+                  <input
+                    type="checkbox"
+                    checked={newBookPublic}
+                    onChange={() => setNewBookPublic((v) => !v)}
+                    className="w-5 h-5 accent-amber-600"
+                  />
+                </label>
+                <button
+                  onClick={handleCreateBook}
+                  disabled={!newBookTitle.trim() || creatingBook}
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-600 to-rose-500 text-white font-semibold disabled:opacity-50"
+                >
+                  {creatingBook ? 'Creating...' : 'Create Book'}
                 </button>
               </div>
             )}
 
             {activeModal === 'privacy' && (
               <div className="space-y-4">
-                <h2 className="text-xl font-bold text-gray-900">Privacy Settings</h2>
-                <label className="flex items-center justify-between p-3 rounded-xl bg-gray-50 cursor-pointer">
-                  <span className="text-gray-800">Private profile</span>
+                <h2 className="text-xl font-serif font-bold text-stone-900">Privacy Settings</h2>
+                <label className="flex items-center justify-between p-3 rounded-xl bg-amber-50 cursor-pointer">
+                  <span className="text-stone-800">Private Frontpage</span>
                   <input
                     type="checkbox"
                     checked={settings.privateProfile}
                     onChange={() => toggleSetting('privateProfile')}
-                    className="w-5 h-5 accent-purple-600"
+                    className="w-5 h-5 accent-amber-600"
                   />
                 </label>
-                <label className="flex items-center justify-between p-3 rounded-xl bg-gray-50 cursor-pointer">
-                  <span className="text-gray-800">Show my age</span>
+                <label className="flex items-center justify-between p-3 rounded-xl bg-amber-50 cursor-pointer">
+                  <span className="text-stone-800">Show my age</span>
                   <input
                     type="checkbox"
                     checked={settings.showAge}
                     onChange={() => toggleSetting('showAge')}
-                    className="w-5 h-5 accent-purple-600"
+                    className="w-5 h-5 accent-amber-600"
                   />
                 </label>
               </div>
@@ -436,23 +499,23 @@ export default function App() {
 
             {activeModal === 'notifications' && (
               <div className="space-y-4">
-                <h2 className="text-xl font-bold text-gray-900">Notifications</h2>
-                <label className="flex items-center justify-between p-3 rounded-xl bg-gray-50 cursor-pointer">
-                  <span className="text-gray-800">New matches</span>
+                <h2 className="text-xl font-serif font-bold text-stone-900">Notifications</h2>
+                <label className="flex items-center justify-between p-3 rounded-xl bg-amber-50 cursor-pointer">
+                  <span className="text-stone-800">New page tears & matches</span>
                   <input
                     type="checkbox"
                     checked={settings.notifyMatches}
                     onChange={() => toggleSetting('notifyMatches')}
-                    className="w-5 h-5 accent-purple-600"
+                    className="w-5 h-5 accent-amber-600"
                   />
                 </label>
-                <label className="flex items-center justify-between p-3 rounded-xl bg-gray-50 cursor-pointer">
-                  <span className="text-gray-800">New messages</span>
+                <label className="flex items-center justify-between p-3 rounded-xl bg-amber-50 cursor-pointer">
+                  <span className="text-stone-800">New messages</span>
                   <input
                     type="checkbox"
                     checked={settings.notifyMessages}
                     onChange={() => toggleSetting('notifyMessages')}
-                    className="w-5 h-5 accent-purple-600"
+                    className="w-5 h-5 accent-amber-600"
                   />
                 </label>
               </div>
@@ -478,183 +541,235 @@ export default function App() {
             onUndo={handleUndo}
           />
         )}
-        {currentView === 'messages' && (
-          <Messages currentUserId={userProfile.id} />
-        )}
-        {currentView === 'profile' && (
-          <div className="h-full bg-gradient-to-br from-pink-50 via-purple-50 to-blue-50 overflow-y-auto">
-            <div className="max-w-2xl mx-auto p-6 pb-24 space-y-6">
-              {/* Profile Header */}
-              <div className="bg-white rounded-3xl p-6 shadow-lg">
-                <div className="flex items-start gap-4 mb-6">
-                  <img
-                    src={userProfile.photos[0] || `https://i.pravatar.cc/150?u=${userProfile.id}`}
-                    alt={userProfile.name}
-                    className="w-24 h-24 rounded-2xl object-cover"
-                  />
-                  <div className="flex-1">
-                    <h1 className="text-3xl font-bold bg-gradient-to-r from-pink-600 to-purple-600 bg-clip-text text-transparent mb-1">
-                      {userProfile.name}{settings.showAge ? `, ${userProfile.age}` : ''}
-                    </h1>
-                    <p className="text-gray-600">{userProfile.bio || 'No bio yet — tap Edit Profile to add one.'}</p>
+        {currentView === 'messages' && <Messages currentUserId={userProfile.id} />}
+        {currentView === 'frontpage' && (
+          <div className="h-full bg-[#FBF6EE] overflow-y-auto">
+            <div className="max-w-2xl mx-auto p-4 sm:p-6 pb-24 space-y-6">
+              {/* FRONTPAGE CARD (your cover, bio, interests & photos) */}
+              <div className="bg-[#FFFDF8] border border-amber-200/90 rounded-3xl p-6 shadow-md relative overflow-hidden">
+                <div className="absolute left-0 top-0 bottom-0 w-2 bg-gradient-to-b from-amber-500 via-orange-400 to-rose-400" />
+                <div className="pl-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-widest text-amber-700 mb-3">
+                    Frontpage
+                  </p>
+                  <div className="flex items-start gap-4 mb-5">
+                    <img
+                      src={userProfile.photos[0] || `https://i.pravatar.cc/150?u=${userProfile.id}`}
+                      alt={userProfile.name}
+                      className="w-24 h-24 rounded-2xl object-cover border-2 border-amber-200 shadow-sm"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <h1 className="text-3xl font-serif font-bold text-stone-900 mb-1 truncate">
+                        {userProfile.name}
+                        {settings.showAge ? `, ${userProfile.age}` : ''}
+                      </h1>
+                      <p className="text-stone-600 font-serif italic text-sm">
+                        {userProfile.bio || 'No Frontpage note yet — tap Edit Frontpage below.'}
+                      </p>
+                    </div>
                   </div>
-                </div>
 
-                {/* Interests */}
-                <div className="mb-6">
-                  <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">
-                    Interests
-                  </h2>
-                  <div className="flex flex-wrap gap-2">
-                    {userProfile.interests.length > 0 ? userProfile.interests.map((interest) => (
-                      <span
-                        key={interest}
-                        className="px-4 py-2 rounded-full bg-gradient-to-r from-pink-100 to-purple-100 text-purple-700"
-                      >
-                        {interest}
-                      </span>
-                    )) : (
-                      <span className="text-sm text-gray-400">No interests added yet.</span>
+                  {/* Interests */}
+                  <div className="flex flex-wrap gap-2 mb-5">
+                    {userProfile.interests.length > 0 ? (
+                      userProfile.interests.map((interest) => (
+                        <span
+                          key={interest}
+                          className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-medium"
+                        >
+                          {interest}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-xs text-stone-400">No interests added yet.</span>
                     )}
                   </div>
-                </div>
 
-                {/* Photos Grid (always supports adding & removing more photos) */}
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide">
-                      Photos ({userProfile.photos.length})
-                    </h2>
-                    <label className="text-xs font-semibold text-purple-600 hover:text-purple-700 cursor-pointer flex items-center gap-1">
-                      <ImagePlus size={14} />
-                      {uploadingPhoto ? 'Uploading...' : 'Add Photo'}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        disabled={uploadingPhoto}
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (f) handleAddProfilePhoto(f);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
-                  </div>
-                  <div className="grid grid-cols-3 gap-3">
-                    {userProfile.photos.map((photo, i) => (
-                      <div key={i} className="relative group aspect-square rounded-2xl overflow-hidden bg-gray-100">
-                        <img
-                          src={photo}
-                          alt={`Photo ${i + 1}`}
-                          className="w-full h-full object-cover"
+                  {/* Frontpage Cover Photos */}
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <h2 className="text-xs font-semibold text-stone-500 uppercase tracking-wide">
+                        Frontpage Photos ({userProfile.photos.length})
+                      </h2>
+                      <label className="text-xs font-semibold text-amber-700 cursor-pointer flex items-center gap-1">
+                        <ImagePlus size={14} />
+                        {uploadingPhoto ? 'Uploading...' : 'Add Photo'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          disabled={uploadingPhoto}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleAddProfilePhoto(f);
+                            e.target.value = '';
+                          }}
                         />
-                        <button
-                          onClick={() => handleRemoveProfilePhoto(i)}
-                          title="Remove photo"
-                          className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-600"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    ))}
-                    <label className="aspect-square rounded-2xl border-2 border-dashed border-purple-300 text-purple-600 flex flex-col items-center justify-center cursor-pointer hover:bg-purple-50 transition-colors">
-                      <ImagePlus size={24} />
-                      <span className="text-xs font-medium mt-1">{uploadingPhoto ? 'Uploading...' : 'Add Photo'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        disabled={uploadingPhoto}
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (f) handleAddProfilePhoto(f);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
-                  </div>
-                </div>
-                {/* My Glimpses Grid */}
-                <div className="mt-6">
-                  <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">
-                    My Glimpses ({myGlimpses.length})
-                  </h2>
-                  {myGlimpses.length > 0 ? (
-                    <div className="grid grid-cols-3 gap-3">
-                      {myGlimpses.map((g: any) => (
-                        <div key={g.id} className="relative aspect-[3/4] rounded-2xl overflow-hidden bg-gray-100">
-                          {g.photo_url || g.media_url ? (
-                            <img
-                              src={g.photo_url || g.media_url}
-                              alt={g.caption || 'Glimpse'}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center p-2 text-center text-xs text-gray-500">
-                              {g.caption || 'Glimpse'}
-                            </div>
-                          )}
-                          {g.caption && (
-                            <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/70 to-transparent p-2">
-                              <p className="text-[11px] text-white truncate">{g.caption}</p>
-                            </div>
-                          )}
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2.5">
+                      {userProfile.photos.map((photo, i) => (
+                        <div key={i} className="relative group aspect-square rounded-2xl overflow-hidden bg-stone-100">
+                          <img src={photo} alt={`Photo ${i + 1}`} className="w-full h-full object-cover" />
+                          <button
+                            onClick={() => handleRemoveProfilePhoto(i)}
+                            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-600"
+                          >
+                            <Trash2 size={12} />
+                          </button>
                         </div>
                       ))}
+                      <label className="aspect-square rounded-2xl border-2 border-dashed border-amber-300 text-amber-700 flex flex-col items-center justify-center cursor-pointer hover:bg-amber-50 transition-colors">
+                        <ImagePlus size={22} />
+                        <span className="text-[11px] font-medium mt-1">
+                          {uploadingPhoto ? '...' : 'Add'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          disabled={uploadingPhoto}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleAddProfilePhoto(f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
                     </div>
-                  ) : (
-                    <p className="text-sm text-gray-400">No glimpses uploaded yet — tap + below to post one.</p>
-                  )}
+                  </div>
                 </div>
               </div>
 
-              {/* Stats (live data, no hardcoded dummy counts) */}
-              <div className="grid grid-cols-3 gap-4">
-                <div className="bg-white rounded-2xl p-4 text-center shadow-lg">
-                  <div className="text-3xl font-bold bg-gradient-to-r from-pink-600 to-purple-600 bg-clip-text text-transparent">
-                    {likes.length}
+              {/* MY BOOKS SHELF (Journal, Travel Book, Pattern Book, + New Book) */}
+              <div className="bg-[#FFFDF8] border border-amber-200/90 rounded-3xl p-5 shadow-md space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-lg font-serif font-bold text-stone-900">My Books</h2>
+                    <p className="text-xs text-stone-500">Journal, Travel Book, Pattern Book & custom shelves</p>
                   </div>
-                  <div className="text-sm text-gray-600 mt-1">Likes</div>
+                  <button
+                    onClick={() => setActiveModal('newBook')}
+                    className="px-3 py-1.5 rounded-full bg-stone-900 text-white text-xs font-semibold flex items-center gap-1 hover:bg-stone-800"
+                  >
+                    <Plus size={14} />
+                    New Book
+                  </button>
                 </div>
-                <div className="bg-white rounded-2xl p-4 text-center shadow-lg">
-                  <div className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
-                    {superLikes.length}
-                  </div>
-                  <div className="text-sm text-gray-600 mt-1">Super Likes</div>
+
+                {/* Book Tabs */}
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {books.map((b) => (
+                    <button
+                      key={b.id}
+                      onClick={() => setSelectedBookId(b.id)}
+                      className={`flex-shrink-0 px-3.5 py-2.5 rounded-2xl border text-sm font-medium transition-all ${
+                        activeBook?.id === b.id
+                          ? 'bg-amber-600 text-white border-amber-600 shadow'
+                          : 'bg-white text-stone-700 border-amber-200 hover:bg-amber-50'
+                      }`}
+                    >
+                      {b.emoji} {b.title}
+                      <span className="ml-1.5 text-xs opacity-75">({b.pageCount})</span>
+                    </button>
+                  ))}
                 </div>
-                <div className="bg-white rounded-2xl p-4 text-center shadow-lg">
-                  <div className="text-3xl font-bold bg-gradient-to-r from-purple-600 to-pink-600 bg-clip-text text-transparent">
-                    {matchesCount}
+
+                {/* Active Book Pages */}
+                {activeBook && (
+                  <div className="space-y-3">
+                    {activeBook.description && (
+                      <p className="text-xs text-stone-500 italic font-serif">{activeBook.description}</p>
+                    )}
+                    {activeBook.pages.length === 0 ? (
+                      <div className="text-center py-8 bg-amber-50/50 rounded-2xl border border-dashed border-amber-200">
+                        <p className="text-sm text-stone-500">No pages in {activeBook.title} yet.</p>
+                        <button
+                          onClick={() => setShowUploadModal(true)}
+                          className="mt-3 px-4 py-2 rounded-full bg-amber-600 text-white text-xs font-semibold"
+                        >
+                          Write First Page
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-3">
+                        {activeBook.pages.map((p: any) => {
+                          const cover = p.collagePhotos?.[0] || p.photoUrl;
+                          return (
+                            <div
+                              key={p.id}
+                              className="bg-white rounded-2xl border border-amber-200/80 overflow-hidden shadow-sm flex flex-col"
+                            >
+                              <div className="relative aspect-[3/4] bg-stone-100">
+                                <img src={cover} alt={p.caption || 'Page'} className="w-full h-full object-cover" />
+                                <button
+                                  onClick={() => handleTogglePageVisibility(p.id, p.isPublic)}
+                                  className={`absolute top-2 right-2 px-2 py-1 rounded-full text-[10px] font-semibold flex items-center gap-1 shadow ${
+                                    p.isPublic ? 'bg-emerald-600 text-white' : 'bg-stone-800 text-white'
+                                  }`}
+                                  title="Toggle Public / Private"
+                                >
+                                  {p.isPublic ? <Globe size={10} /> : <Lock size={10} />}
+                                  {p.isPublic ? 'Public' : 'Private'}
+                                </button>
+                                <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/55 text-white text-[10px]">
+                                  #{p.pageNumber}
+                                </span>
+                              </div>
+                              <div className="p-2.5">
+                                <p className="text-xs font-serif text-stone-800 truncate">
+                                  {p.caption || (p.pageType === 'daily' ? 'Daily Page' : 'Special Moment')}
+                                </p>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                  <div className="text-sm text-gray-600 mt-1">Matches</div>
+                )}
+              </div>
+
+              {/* Stats */}
+              <div className="grid grid-cols-3 gap-3">
+                <div className="bg-[#FFFDF8] border border-amber-200/80 rounded-2xl p-4 text-center shadow-sm">
+                  <div className="text-2xl font-serif font-bold text-stone-900">{books.length}</div>
+                  <div className="text-xs text-stone-500 mt-0.5">Books</div>
+                </div>
+                <div className="bg-[#FFFDF8] border border-amber-200/80 rounded-2xl p-4 text-center shadow-sm">
+                  <div className="text-2xl font-serif font-bold text-amber-700">{likes.length + superLikes.length}</div>
+                  <div className="text-xs text-stone-500 mt-0.5">Likes</div>
+                </div>
+                <div className="bg-[#FFFDF8] border border-amber-200/80 rounded-2xl p-4 text-center shadow-sm">
+                  <div className="text-2xl font-serif font-bold text-rose-600">{matchesCount}</div>
+                  <div className="text-xs text-stone-500 mt-0.5">Friends</div>
                 </div>
               </div>
 
-              {/* Settings (all buttons wired) */}
-              <div className="bg-white rounded-2xl p-6 shadow-lg space-y-4">
-                <h2 className="text-lg font-bold text-gray-900">Settings</h2>
+              {/* Settings */}
+              <div className="bg-[#FFFDF8] border border-amber-200/90 rounded-3xl p-5 shadow-md space-y-3">
+                <h2 className="text-base font-serif font-bold text-stone-900">Settings</h2>
                 <button
                   onClick={openEditProfile}
-                  className="w-full py-3 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 text-left transition-colors"
+                  className="w-full py-3 px-4 rounded-xl bg-amber-50 hover:bg-amber-100 text-stone-800 text-left text-sm font-medium transition-colors"
                 >
-                  Edit Profile
+                  Edit Frontpage
                 </button>
                 <button
                   onClick={() => setActiveModal('privacy')}
-                  className="w-full py-3 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 text-left transition-colors"
+                  className="w-full py-3 px-4 rounded-xl bg-amber-50 hover:bg-amber-100 text-stone-800 text-left text-sm font-medium transition-colors"
                 >
                   Privacy Settings
                 </button>
                 <button
                   onClick={() => setActiveModal('notifications')}
-                  className="w-full py-3 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 text-left transition-colors"
+                  className="w-full py-3 px-4 rounded-xl bg-amber-50 hover:bg-amber-100 text-stone-800 text-left text-sm font-medium transition-colors"
                 >
                   Notifications
                 </button>
                 <button
                   onClick={handleLogout}
-                  className="w-full py-3 px-4 rounded-xl bg-red-100 hover:bg-red-200 text-red-700 font-medium text-left transition-colors"
+                  className="w-full py-3 px-4 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-medium text-left text-sm transition-colors"
                 >
                   Logout
                 </button>
@@ -665,29 +780,34 @@ export default function App() {
       </div>
 
       {/* Bottom Navigation */}
-      <nav className="shrink-0 relative z-50 bg-white border-t border-gray-200 safe-bottom">
+      <nav className="shrink-0 relative z-50 bg-[#FFFDF8] border-t border-amber-200/80 safe-bottom">
         <div className="flex items-center justify-around h-16 max-w-2xl mx-auto px-4 relative">
           <button
             onClick={() => setCurrentView('feed')}
-            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors ${currentView === 'feed' ? 'text-purple-600' : 'text-gray-400'}`}
+            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors ${
+              currentView === 'feed' ? 'text-amber-700' : 'text-stone-400'
+            }`}
           >
-            <Home size={24} fill={currentView === 'feed' ? 'currentColor' : 'none'} />
-            <span className="text-xs font-medium">Feed</span>
+            <Home size={23} fill={currentView === 'feed' ? 'currentColor' : 'none'} />
+            <span className="text-[11px] font-medium">Pages</span>
           </button>
 
           <button
             onClick={() => setCurrentView('discover')}
-            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors ${currentView === 'discover' ? 'text-purple-600' : 'text-gray-400'}`}
+            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors ${
+              currentView === 'discover' ? 'text-amber-700' : 'text-stone-400'
+            }`}
           >
-            <Compass size={24} fill={currentView === 'discover' ? 'currentColor' : 'none'} />
-            <span className="text-xs font-medium">Discover</span>
+            <Compass size={23} fill={currentView === 'discover' ? 'currentColor' : 'none'} />
+            <span className="text-[11px] font-medium">Discover</span>
           </button>
 
-          {/* ADD BUTTON (Middle) */}
+          {/* Write New Page Button */}
           <div className="relative -top-5">
             <button
               onClick={() => setShowUploadModal(true)}
-              className="w-14 h-14 bg-gradient-to-r from-pink-500 to-purple-600 rounded-full flex items-center justify-center text-white shadow-lg shadow-purple-500/40 hover:scale-105 transition-transform"
+              className="w-14 h-14 bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 rounded-full flex items-center justify-center text-white shadow-lg shadow-amber-500/40 hover:scale-105 transition-transform"
+              title="Write a new page"
             >
               <PlusCircle size={28} />
             </button>
@@ -695,21 +815,25 @@ export default function App() {
 
           <button
             onClick={() => setCurrentView('messages')}
-            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors relative ${currentView === 'messages' ? 'text-purple-600' : 'text-gray-400'}`}
+            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors relative ${
+              currentView === 'messages' ? 'text-amber-700' : 'text-stone-400'
+            }`}
           >
-            <MessageCircle size={24} fill={currentView === 'messages' ? 'currentColor' : 'none'} />
-            <span className="text-xs font-medium">Messages</span>
+            <MessageCircle size={23} fill={currentView === 'messages' ? 'currentColor' : 'none'} />
+            <span className="text-[11px] font-medium">Messages</span>
             {matchesCount > 0 && (
-              <div className="absolute top-1 right-1 w-2 h-2 bg-pink-500 rounded-full" />
+              <div className="absolute top-1 right-1 w-2 h-2 bg-rose-500 rounded-full" />
             )}
           </button>
 
           <button
-            onClick={() => setCurrentView('profile')}
-            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors ${currentView === 'profile' ? 'text-purple-600' : 'text-gray-400'}`}
+            onClick={() => setCurrentView('frontpage')}
+            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors ${
+              currentView === 'frontpage' ? 'text-amber-700' : 'text-stone-400'
+            }`}
           >
-            <User size={24} fill={currentView === 'profile' ? 'currentColor' : 'none'} />
-            <span className="text-xs font-medium">Profile</span>
+            <BookOpen size={23} fill={currentView === 'frontpage' ? 'currentColor' : 'none'} />
+            <span className="text-[11px] font-medium">Frontpage</span>
           </button>
         </div>
       </nav>

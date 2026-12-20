@@ -1,22 +1,34 @@
-import { useState, useEffect } from 'react';
-import { Heart, MessageCircle, Send, Plus, X, Image as ImageIcon, Loader } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import {
+  Heart,
+  MessageCircle,
+  Scissors,
+  ArrowRight,
+  RotateCcw,
+  BookOpen,
+  Sparkles,
+  Loader,
+  Check,
+  RefreshCw,
+} from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import api from '../../services/api';
+import { UndoStack } from '../../utils/undoStack';
+import { PublicBooksModal } from './PublicBooksModal';
 
 interface GlimpsePost {
   glimpse: {
     id: string;
     userId: string;
+    bookId?: string | null;
+    pageType?: 'daily' | 'moment';
+    collagePhotos?: string[];
+    answers?: Array<{ question: string; answer: string }>;
+    isPublic?: boolean;
+    pageNumber?: number;
     photoUrl: string;
     caption: string;
     mood: string;
-    location?: {
-      city?: string;
-    };
-    musicTrack?: {
-      name: string;
-      artist: string;
-    };
     likes: number;
     trembles?: number;
     commentCount: number;
@@ -37,18 +49,18 @@ interface FeedProps {
   currentUserPhoto: string;
 }
 
-export function Feed({ currentUserName, currentUserPhoto }: FeedProps) {
+export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps) {
   const [posts, setPosts] = useState<GlimpsePost[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [showCreatePost, setShowCreatePost] = useState(false);
-  const [newPostCaption, setNewPostCaption] = useState('');
-  const [newPostPhoto, setNewPostPhoto] = useState('');
   const [activeComments, setActiveComments] = useState<string | null>(null);
   const [commentsByGlimpse, setCommentsByGlimpse] = useState<Record<string, any[]>>({});
   const [commentText, setCommentText] = useState('');
   const [postingComment, setPostingComment] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [tornUsers, setTornUsers] = useState<Record<string, boolean>>({});
+  const [flipCount, setFlipCount] = useState(0);
+  const [viewingUserId, setViewingUserId] = useState<string | null>(null);
+  const flipStackRef = useRef(new UndoStack<GlimpsePost>(50));
 
   useEffect(() => {
     loadGlimpses();
@@ -58,89 +70,102 @@ export function Feed({ currentUserName, currentUserPhoto }: FeedProps) {
     try {
       setLoading(true);
       setError(null);
-      const response = await api.glimpses.getFeed(20);
+      const response = await api.glimpses.getFeed(30);
       if (response.success && response.data) {
         setPosts(response.data);
+        flipStackRef.current.clear();
+        setFlipCount(0);
       } else {
-        setError(response.error || 'Failed to load glimpses');
+        setError(response.error || 'Failed to load pages');
       }
     } catch (err) {
       console.error('Failed to load glimpses:', err);
-      setError('Failed to load glimpses. Make sure you are logged in.');
+      setError('Failed to load public pages.');
     } finally {
       setLoading(false);
     }
   };
 
   const handleLike = async (glimpseId: string) => {
-    const postIndex = posts.findIndex(p => p.glimpse.id === glimpseId);
-    if (postIndex === -1) return;
+    const idx = posts.findIndex((p) => p.glimpse.id === glimpseId);
+    if (idx === -1) return;
+    const post = posts[idx];
+    const nextLiked = !post.hasLiked;
 
-    const post = posts[postIndex];
-    const newHasLiked = !post.hasLiked;
-
-    setPosts(posts.map((p, i) => 
-      i === postIndex 
-        ? { 
-            ...p, 
-            hasLiked: newHasLiked, 
-            glimpse: {
-              ...p.glimpse,
-              likes: newHasLiked ? p.glimpse.likes + 1 : p.glimpse.likes - 1
-            }
-          } 
-        : p
-    ));
+    setPosts((prev) =>
+      prev.map((p, i) =>
+        i === idx
+          ? { ...p, hasLiked: nextLiked, glimpse: { ...p.glimpse, likes: p.glimpse.likes + (nextLiked ? 1 : -1) } }
+          : p
+      )
+    );
 
     try {
       await api.glimpses.like(glimpseId);
-    } catch (err) {
-      console.error('Failed to like glimpse:', err);
-      setPosts(posts.map((p, i) => 
-        i === postIndex 
-          ? { 
-              ...p, 
-              hasLiked: post.hasLiked, 
-              glimpse: {
-                ...p.glimpse,
-                likes: post.glimpse.likes
-              }
-            } 
-          : p
-      ));
+    } catch {
+      setPosts((prev) =>
+        prev.map((p, i) => (i === idx ? { ...p, hasLiked: post.hasLiked, glimpse: post.glimpse } : p))
+      );
     }
   };
 
   const handleTremble = async (glimpseId: string) => {
-    const postIndex = posts.findIndex(p => p.glimpse.id === glimpseId);
-    if (postIndex === -1) return;
+    const idx = posts.findIndex((p) => p.glimpse.id === glimpseId);
+    if (idx === -1) return;
+    const post = posts[idx];
+    const nextTrembled = !post.hasTrembled;
 
-    const post = posts[postIndex];
-    const newHasTrembled = !post.hasTrembled;
-
-    setPosts(prev => prev.map((p, i) =>
-      i === postIndex
-        ? {
-            ...p,
-            hasTrembled: newHasTrembled,
-            glimpse: { ...p.glimpse, trembles: (p.glimpse.trembles || 0) + (newHasTrembled ? 1 : -1) }
-          }
-        : p
-    ));
+    setPosts((prev) =>
+      prev.map((p, i) =>
+        i === idx
+          ? {
+              ...p,
+              hasTrembled: nextTrembled,
+              glimpse: { ...p.glimpse, trembles: (p.glimpse.trembles || 0) + (nextTrembled ? 1 : -1) },
+            }
+          : p
+      )
+    );
 
     try {
       const res: any = await api.glimpses.tremble(glimpseId);
       if (res.success && typeof res.trembles === 'number') {
-        setPosts(prev => prev.map(p =>
-          p.glimpse.id === glimpseId ? { ...p, glimpse: { ...p.glimpse, trembles: res.trembles } } : p
-        ));
+        setPosts((prev) =>
+          prev.map((p) => (p.glimpse.id === glimpseId ? { ...p, glimpse: { ...p.glimpse, trembles: res.trembles } } : p))
+        );
       }
-    } catch (err) {
-      console.error('Failed to tremble glimpse:', err);
-      setPosts(prev => prev.map((p, i) =>
-        i === postIndex ? { ...p, hasTrembled: post.hasTrembled, glimpse: post.glimpse } : p
-      ));
+    } catch {
+      setPosts((prev) =>
+        prev.map((p, i) => (i === idx ? { ...p, hasTrembled: post.hasTrembled, glimpse: post.glimpse } : p))
+      );
     }
+  };
+
+  // Tear the page -> sends a real friend/match request!
+  const handleTearPage = async (post: GlimpsePost) => {
+    const targetUserId = post.user.id || post.glimpse.userId;
+    if (!targetUserId || tornUsers[targetUserId]) return;
+    setTornUsers((prev) => ({ ...prev, [targetUserId]: true }));
+    try {
+      await api.matches.like(targetUserId);
+    } catch {
+      setTornUsers((prev) => ({ ...prev, [targetUserId]: false }));
+    }
+  };
+
+  // Flip the page -> skip to next page (push onto Undo Stack!)
+  const handleFlipPage = (post: GlimpsePost) => {
+    flipStackRef.current.push(post);
+    setFlipCount(flipStackRef.current.size);
+    setPosts((prev) => prev.filter((p) => p.glimpse.id !== post.glimpse.id));
+  };
+
+  // Undo last flip
+  const handleUndoFlip = () => {
+    const restored = flipStackRef.current.pop();
+    if (!restored) return;
+    setFlipCount(flipStackRef.current.size);
+    setPosts((prev) => [restored, ...prev]);
   };
 
   const toggleComments = async (glimpseId: string) => {
@@ -153,7 +178,7 @@ export function Feed({ currentUserName, currentUserPhoto }: FeedProps) {
     try {
       const res = await api.glimpses.getComments(glimpseId);
       if (res.success && Array.isArray(res.data)) {
-        setCommentsByGlimpse(prev => ({ ...prev, [glimpseId]: res.data! }));
+        setCommentsByGlimpse((prev) => ({ ...prev, [glimpseId]: res.data! }));
       }
     } catch (err) {
       console.error('Failed to load comments:', err);
@@ -167,63 +192,28 @@ export function Feed({ currentUserName, currentUserPhoto }: FeedProps) {
     try {
       const res: any = await api.glimpses.comment(glimpseId, text);
       if (res.success && res.data) {
-        setCommentsByGlimpse(prev => ({
+        setCommentsByGlimpse((prev) => ({
           ...prev,
           [glimpseId]: [...(prev[glimpseId] || []), res.data],
         }));
-        setPosts(prev => prev.map(p =>
-          p.glimpse.id === glimpseId
-            ? { ...p, glimpse: { ...p.glimpse, commentCount: res.commentCount ?? (p.glimpse.commentCount || 0) + 1 } }
-            : p
-        ));
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.glimpse.id === glimpseId
+              ? { ...p, glimpse: { ...p.glimpse, commentCount: res.commentCount ?? (p.glimpse.commentCount || 0) + 1 } }
+              : p
+          )
+        );
         setCommentText('');
       }
-    } catch (err) {
-      console.error('Failed to post comment:', err);
     } finally {
       setPostingComment(false);
     }
   };
 
-  const handleCreatePost = async () => {
-    if (!newPostCaption.trim() || !newPostPhoto) return;
-
-    setSubmitting(true);
-    try {
-      const formData = new FormData();
-      const response = await fetch(newPostPhoto);
-      const blob = await response.blob();
-      formData.append('photo', blob, 'photo.jpg');
-      formData.append('caption', newPostCaption);
-      formData.append('mood', 'happy');
-
-      const createResponse = await api.glimpses.create(formData);
-      if (createResponse.success) {
-        await loadGlimpses();
-      } else {
-        alert(createResponse.error || 'Failed to create post');
-      }
-    } catch (err) {
-      console.error('Failed to create post:', err);
-      alert('Failed to create post. Please try again.');
-    } finally {
-      setSubmitting(false);
-      setNewPostCaption('');
-      setNewPostPhoto('');
-      setShowCreatePost(false);
-    }
-  };
-
-  const handlePhotoSelect = () => {
-    const randomPhoto = `https://picsum.photos/600/800?random=${Math.floor(Math.random() * 1000)}`;
-    setNewPostPhoto(randomPhoto);
-  };
-
   const formatTime = (dateString: string) => {
     const date = new Date(dateString);
-    const now = new Date();
-    const diff = Math.floor((now.getTime() - date.getTime()) / 1000);
-    
+    if (Number.isNaN(date.getTime())) return '';
+    const diff = Math.floor((Date.now() - date.getTime()) / 1000);
     if (diff < 60) return 'Just now';
     if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
     if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
@@ -232,334 +222,322 @@ export function Feed({ currentUserName, currentUserPhoto }: FeedProps) {
 
   if (loading) {
     return (
-      <div className="h-full bg-gradient-to-br from-pink-50 via-purple-50 to-blue-50 flex items-center justify-center">
+      <div className="h-full bg-[#FBF6EE] flex items-center justify-center">
         <div className="text-center">
-          <Loader className="animate-spin mx-auto mb-4" size={40} />
-          <p className="text-gray-600">Loading glimpses...</p>
+          <Loader className="animate-spin mx-auto mb-3 text-amber-700" size={36} />
+          <p className="text-stone-600 font-serif">Opening public pages...</p>
         </div>
       </div>
     );
   }
 
-  if (error) {
-    return (
-      <div className="h-full bg-gradient-to-br from-pink-50 via-purple-50 to-blue-50 flex items-center justify-center">
-        <div className="text-center px-4">
-          <p className="text-red-500 mb-4">{error}</p>
+  return (
+    <div className="h-full overflow-y-auto bg-[#FBF6EE]">
+      {/* Public Books Viewer Modal */}
+      {viewingUserId && (
+        <PublicBooksModal userId={viewingUserId} onClose={() => setViewingUserId(null)} />
+      )}
+
+      {/* Editorial Header */}
+      <div className="sticky top-0 bg-[#FFFDF8]/90 backdrop-blur-md border-b border-amber-200/70 z-20">
+        <div className="max-w-2xl mx-auto px-4 py-3.5 flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-serif font-bold text-stone-900 tracking-tight flex items-center gap-2">
+              <BookOpen size={22} className="text-amber-700" />
+              Glimpses
+            </h1>
+            <p className="text-[11px] text-stone-500">Tap any page to open their public books</p>
+          </div>
+          <div className="flex items-center gap-2">
+            {flipCount > 0 && (
+              <button
+                onClick={handleUndoFlip}
+                className="px-3 py-1.5 rounded-full bg-amber-100 text-amber-800 text-xs font-semibold flex items-center gap-1 hover:bg-amber-200 transition-colors"
+                title="Undo last flipped page"
+              >
+                <RotateCcw size={13} />
+                Undo ({flipCount})
+              </button>
+            )}
+            <button
+              onClick={loadGlimpses}
+              className="p-2 rounded-full hover:bg-amber-100 text-stone-600"
+              title="Refresh pages"
+            >
+              <RefreshCw size={18} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Error State */}
+      {error && (
+        <div className="max-w-2xl mx-auto p-6 text-center">
+          <p className="text-red-600 mb-3 text-sm">{error}</p>
           <button
             onClick={loadGlimpses}
-            className="px-4 py-2 bg-purple-500 text-white rounded-lg"
+            className="px-5 py-2 rounded-full bg-amber-700 text-white text-sm font-medium"
           >
             Try Again
           </button>
         </div>
-      </div>
-    );
-  }
+      )}
 
-  if (posts.length === 0) {
-    return (
-      <div className="h-full bg-gradient-to-br from-pink-50 via-purple-50 to-blue-50">
-        <div className="sticky top-0 bg-white/80 backdrop-blur-lg border-b border-gray-200 z-10">
-          <div className="max-w-2xl mx-auto px-4 py-4 flex items-center justify-between">
-            <h1 className="text-2xl font-bold bg-gradient-to-r from-pink-600 to-purple-600 bg-clip-text text-transparent">
-              Glimpses
-            </h1>
-            <button
-              onClick={() => setShowCreatePost(true)}
-              className="w-10 h-10 rounded-full bg-gradient-to-r from-pink-500 to-purple-500 text-white flex items-center justify-center shadow-lg hover:shadow-xl transition-shadow"
-            >
-              <Plus size={24} />
-            </button>
-          </div>
-        </div>
-        <div className="flex items-center justify-center h-[calc(100%-73px)]">
-          <div className="text-center px-4">
-            <p className="text-gray-600 mb-4">No glimpses yet. Be the first to post!</p>
-            <button
-              onClick={() => setShowCreatePost(true)}
-              className="px-6 py-3 bg-gradient-to-r from-pink-500 to-purple-500 text-white rounded-full font-medium"
-            >
-              Create Glimpse
-            </button>
-          </div>
-        </div>
-        {showCreatePost && (
-          <CreatePostModal
-            show={showCreatePost}
-            onClose={() => setShowCreatePost(false)}
-            newPostCaption={newPostCaption}
-            setNewPostCaption={setNewPostCaption}
-            newPostPhoto={newPostPhoto}
-            handlePhotoSelect={handlePhotoSelect}
-            handleCreatePost={handleCreatePost}
-            submitting={submitting}
-          />
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <div className="h-full overflow-y-auto bg-gradient-to-br from-pink-50 via-purple-50 to-blue-50">
-      {/* Header */}
-      <div className="sticky top-0 bg-white/80 backdrop-blur-lg border-b border-gray-200 z-10">
-        <div className="max-w-2xl mx-auto px-4 py-4 flex items-center justify-between">
-          <h1 className="text-2xl font-bold bg-gradient-to-r from-pink-600 to-purple-600 bg-clip-text text-transparent">
-            Glimpses
-          </h1>
+      {/* Empty State */}
+      {!error && posts.length === 0 && (
+        <div className="max-w-2xl mx-auto p-12 text-center">
+          <BookOpen className="mx-auto mb-3 text-amber-400" size={44} />
+          <h2 className="font-serif text-xl font-bold text-stone-800 mb-1">You reached the last page</h2>
+          <p className="text-sm text-stone-500 mb-5">Tap + below to write a new Daily Page or Special Moment.</p>
           <button
-            onClick={() => setShowCreatePost(true)}
-            className="w-10 h-10 rounded-full bg-gradient-to-r from-pink-500 to-purple-500 text-white flex items-center justify-center shadow-lg hover:shadow-xl transition-shadow"
+            onClick={loadGlimpses}
+            className="px-5 py-2.5 rounded-full bg-stone-900 text-white text-sm font-medium"
           >
-            <Plus size={24} />
+            Reload Pages
           </button>
         </div>
-      </div>
+      )}
 
-      {/* Posts */}
-      <div className="max-w-2xl mx-auto pb-20">
-        {posts.map((post) => (
-          <div key={post.glimpse.id} className="bg-white mb-4 shadow-sm">
-            {/* Post Header */}
-            <div className="px-4 py-3 flex items-center gap-3">
-              <img
-                src={post.user.profilePhoto || `https://i.pravatar.cc/150?u=${post.user.id}`}
-                alt={post.user.name}
-                className="w-10 h-10 rounded-full object-cover"
-              />
-              <div className="flex-1">
-                <p className="font-semibold text-gray-900">{post.user.name || post.user.username || 'User'}</p>
-                <p className="text-xs text-gray-500">
-                  {post.user.username ? `@${post.user.username}` : ''}{post.user.username ? ' • ' : ''}{formatTime(post.glimpse.createdAt)}
-                </p>
-              </div>
-            </div>
+      {/* Tactile Book Pages Stack */}
+      <div className="max-w-2xl mx-auto px-3 sm:px-4 py-5 pb-24 space-y-6">
+        <AnimatePresence>
+          {posts.map((post) => {
+            const imgs =
+              post.glimpse.collagePhotos && post.glimpse.collagePhotos.length > 0
+                ? post.glimpse.collagePhotos
+                : post.glimpse.photoUrl
+                ? [post.glimpse.photoUrl]
+                : [];
+            const isDaily = post.glimpse.pageType === 'daily';
+            const authorId = post.user.id || post.glimpse.userId;
+            const isTorn = Boolean(tornUsers[authorId]);
 
-            {/* Post Image */}
-            <img
-              src={post.glimpse.photoUrl}
-              alt="Glimpse"
-              className="w-full aspect-[3/4] object-cover"
-            />
-
-            {/* Post Actions */}
-            <div className="px-4 py-3 space-y-3">
-              <div className="flex items-center gap-4">
-                <button
-                  onClick={() => handleLike(post.glimpse.id)}
-                  className="hover:scale-110 transition-transform"
-                >
-                  <Heart
-                    size={24}
-                    className={post.hasLiked ? 'text-pink-500 fill-pink-500' : 'text-gray-700'}
-                  />
-                </button>
-                <button
-                  onClick={() => toggleComments(post.glimpse.id)}
-                  className="hover:scale-110 transition-transform"
-                  title="Comments"
-                >
-                  <MessageCircle size={24} className={activeComments === post.glimpse.id ? 'text-purple-600' : 'text-gray-700'} />
-                </button>
-                <button
-                  onClick={() => handleTremble(post.glimpse.id)}
-                  className={`hover:scale-110 transition-transform flex items-center gap-1 ${post.hasTrembled ? 'text-purple-600' : 'text-gray-700'}`}
-                  title="Tremble"
-                >
-                  <span className="text-lg">✨</span>
-                  {(post.glimpse.trembles || 0) > 0 && (
-                    <span className="text-xs font-semibold">{post.glimpse.trembles}</span>
-                  )}
-                </button>
-                <button className="hover:scale-110 transition-transform ml-auto">
-                  <Send size={24} className="text-gray-700" />
-                </button>
-              </div>
-
-              {/* Likes & Trembles */}
-              <p className="font-semibold text-sm text-gray-900">
-                {post.glimpse.likes} likes
-                {(post.glimpse.trembles || 0) > 0 ? ` · ${post.glimpse.trembles} trembles` : ''}
-              </p>
-
-              {/* Caption */}
-              <p className="text-sm">
-                <span className="font-semibold text-gray-900 mr-2">{post.user.name}</span>
-                <span className="text-gray-700">{post.glimpse.caption}</span>
-                {post.glimpse.mood && (
-                  <span className="ml-2 opacity-70">#{post.glimpse.mood}</span>
-                )}
-              </p>
-
-              {/* Music */}
-              {post.glimpse.musicTrack && (
-                <p className="text-sm text-gray-500">
-                  🎵 {post.glimpse.musicTrack.name} • {post.glimpse.musicTrack.artist}
-                </p>
-              )}
-
-              {/* Comments */}
-              {post.glimpse.commentCount > 0 && activeComments !== post.glimpse.id && (
-                <button
-                  onClick={() => toggleComments(post.glimpse.id)}
-                  className="text-sm text-gray-500 hover:text-gray-700"
-                >
-                  View all {post.glimpse.commentCount} comments
-                </button>
-              )}
-
-              {activeComments === post.glimpse.id && (
-                <div className="pt-2 border-t border-gray-100 space-y-2">
-                  <div className="max-h-48 overflow-y-auto space-y-2">
-                    {(commentsByGlimpse[post.glimpse.id] || []).length === 0 ? (
-                      <p className="text-xs text-gray-400">No comments yet — be the first!</p>
-                    ) : (
-                      (commentsByGlimpse[post.glimpse.id] || []).map((c: any) => (
-                        <div key={c.id} className="flex items-start gap-2 text-sm">
-                          <img
-                            src={c.user?.profilePhoto || `https://i.pravatar.cc/150?u=${c.user?.id}`}
-                            alt={c.user?.name || 'User'}
-                            className="w-6 h-6 rounded-full object-cover mt-0.5 flex-shrink-0"
-                          />
-                          <div className="flex-1 bg-gray-50 rounded-xl px-3 py-1.5">
-                            <span className="font-semibold text-gray-900 mr-1.5">{c.user?.name || c.user?.username}</span>
-                            <span className="text-gray-700">{c.content}</span>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      handleSubmitComment(post.glimpse.id);
-                    }}
-                    className="flex items-center gap-2 pt-1"
-                  >
-                    <input
-                      type="text"
-                      value={commentText}
-                      onChange={(e) => setCommentText(e.target.value)}
-                      placeholder="Write a comment..."
-                      className="flex-1 px-3 py-2 rounded-full bg-gray-100 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
-                    />
-                    <button
-                      type="submit"
-                      disabled={!commentText.trim() || postingComment}
-                      className="px-4 py-2 rounded-full bg-gradient-to-r from-pink-500 to-purple-600 text-white text-xs font-semibold disabled:opacity-40"
-                    >
-                      {postingComment ? '...' : 'Post'}
-                    </button>
-                  </form>
-                </div>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Create Post Modal */}
-      <CreatePostModal
-        show={showCreatePost}
-        onClose={() => setShowCreatePost(false)}
-        newPostCaption={newPostCaption}
-        setNewPostCaption={setNewPostCaption}
-        newPostPhoto={newPostPhoto}
-        handlePhotoSelect={handlePhotoSelect}
-        handleCreatePost={handleCreatePost}
-        submitting={submitting}
-      />
-    </div>
-  );
-}
-
-function CreatePostModal({ show, onClose, newPostCaption, setNewPostCaption, newPostPhoto, handlePhotoSelect, handleCreatePost, submitting }: {
-  show: boolean;
-  onClose: () => void;
-  newPostCaption: string;
-  setNewPostCaption: (v: string) => void;
-  newPostPhoto: string;
-  handlePhotoSelect: () => void;
-  handleCreatePost: () => void;
-  submitting: boolean;
-}) {
-  if (!show) return null;
-
-  return (
-    <>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 bg-black/50 z-40"
-        onClick={onClose}
-      />
-      <motion.div
-        initial={{ opacity: 0, scale: 0.9 }}
-        animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.9 }}
-        className="fixed inset-x-4 top-1/2 -translate-y-1/2 max-w-md mx-auto bg-white rounded-3xl p-6 z-50 shadow-2xl"
-      >
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-bold text-gray-900">Create Glimpse</h2>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center"
-          >
-            <X size={20} />
-          </button>
-        </div>
-
-        <div className="space-y-4">
-          {!newPostPhoto ? (
-            <button
-              onClick={handlePhotoSelect}
-              className="w-full aspect-square rounded-2xl border-2 border-dashed border-gray-300 hover:border-purple-500 transition-colors flex flex-col items-center justify-center gap-2 text-gray-500 hover:text-purple-600"
-            >
-              <ImageIcon size={48} />
-              <span className="text-sm font-medium">Add Photo</span>
-            </button>
-          ) : (
-            <div className="relative">
-              <img
-                src={newPostPhoto}
-                alt="Selected"
-                className="w-full aspect-square rounded-2xl object-cover"
-              />
-              <button
-                onClick={() => setNewPostPhoto('')}
-                className="absolute top-2 right-2 w-8 h-8 rounded-full bg-white shadow-lg flex items-center justify-center"
+            return (
+              <motion.article
+                key={post.glimpse.id}
+                layout
+                initial={{ opacity: 0, y: 18 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, x: -240, rotate: -6 }}
+                transition={{ duration: 0.25 }}
+                className="relative bg-[#FFFDF8] rounded-3xl border border-amber-200/90 shadow-[0_8px_28px_rgba(120,80,30,0.09)] overflow-hidden"
               >
-                <X size={16} />
-              </button>
-            </div>
-          )}
+                {/* Book spine accent */}
+                <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-gradient-to-b from-amber-500 via-orange-400 to-rose-400" />
 
-          <textarea
-            value={newPostCaption}
-            onChange={(e) => setNewPostCaption(e.target.value)}
-            placeholder="Write a caption..."
-            className="w-full px-4 py-3 rounded-xl border-2 border-gray-200 focus:border-purple-500 focus:outline-none transition-colors resize-none"
-            rows={3}
-          />
+                {/* Page Header (click author to open Frontpage & Public Books) */}
+                <div className="pl-5 pr-4 py-3.5 flex items-center gap-3 border-b border-amber-100/90">
+                  <button
+                    onClick={() => setViewingUserId(authorId)}
+                    className="flex items-center gap-3 flex-1 min-w-0 text-left group"
+                  >
+                    <img
+                      src={post.user.profilePhoto || `https://i.pravatar.cc/150?u=${authorId}`}
+                      alt={post.user.name}
+                      className="w-10 h-10 rounded-xl object-cover border border-amber-200"
+                    />
+                    <div className="min-w-0">
+                      <p className="font-serif font-bold text-stone-900 group-hover:text-amber-700 transition-colors truncate">
+                        {post.user.name || post.user.username || 'User'}
+                      </p>
+                      <p className="text-[11px] text-stone-500 truncate">
+                        {post.user.username ? `@${post.user.username}` : ''}
+                        {post.user.username ? ' · ' : ''}
+                        {formatTime(post.glimpse.createdAt)}
+                      </p>
+                    </div>
+                  </button>
 
-          <button
-            onClick={handleCreatePost}
-            disabled={!newPostCaption.trim() || !newPostPhoto || submitting}
-            className="w-full py-4 rounded-xl bg-gradient-to-r from-pink-500 to-purple-500 text-white font-medium hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-          >
-            {submitting ? (
-              <>
-                <Loader className="animate-spin" size={20} />
-                Posting...
-              </>
-            ) : (
-              'Share Glimpse'
-            )}
-          </button>
-        </div>
-      </motion.div>
-    </>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wide flex items-center gap-1 ${
+                      isDaily
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-rose-100 text-rose-700'
+                    }`}
+                  >
+                    {isDaily ? <BookOpen size={11} /> : <Sparkles size={11} />}
+                    {isDaily ? 'Daily Page' : 'Moment'} · #{post.glimpse.pageNumber || 1}
+                  </span>
+                </div>
+
+                {/* Clickable Collage / Photo Area -> Opens Author's Public Books */}
+                <button
+                  type="button"
+                  onClick={() => setViewingUserId(authorId)}
+                  className="block w-full text-left pl-1.5"
+                  title="Tap to view their public books"
+                >
+                  <div
+                    className={`grid gap-1 p-2 bg-stone-50/70 ${
+                      imgs.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
+                    }`}
+                  >
+                    {imgs.map((src, i) => (
+                      <div
+                        key={src + i}
+                        className={`overflow-hidden rounded-xl ${
+                          imgs.length === 3 && i === 0
+                            ? 'col-span-2 aspect-[16/9]'
+                            : imgs.length === 1
+                            ? 'aspect-[4/5]'
+                            : 'aspect-square'
+                        }`}
+                      >
+                        <img
+                          src={src}
+                          alt="Glimpse page"
+                          className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </button>
+
+                {/* Daily Q&A Reflections + Story Note */}
+                <div className="pl-5 pr-4 pt-3 pb-2 space-y-2.5">
+                  {post.glimpse.answers && post.glimpse.answers.length > 0 && (
+                    <div className="bg-amber-50/80 border border-amber-200/60 rounded-2xl p-3 space-y-1.5">
+                      {post.glimpse.answers.map((qa, i) => (
+                        <div key={i} className="text-xs leading-relaxed">
+                          <span className="font-semibold text-amber-900">{qa.question}</span>{' '}
+                          <span className="text-stone-700 font-serif italic">“{qa.answer}”</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {post.glimpse.caption && (
+                    <p className="text-sm text-stone-800 font-serif leading-relaxed">
+                      <span className="font-sans font-semibold text-stone-900 mr-1.5">
+                        {post.user.name || post.user.username}
+                      </span>
+                      {post.glimpse.caption}
+                      {post.glimpse.mood && (
+                        <span className="ml-2 text-xs font-sans text-amber-700/80">#{post.glimpse.mood}</span>
+                      )}
+                    </p>
+                  )}
+                </div>
+
+                {/* Tactile Action Bar: Tear (Friend Req) · Flip (Skip) · Like · Tremble · Comment */}
+                <div className="pl-5 pr-4 py-3 border-t border-amber-100/80 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-3.5">
+                      <button
+                        onClick={() => handleLike(post.glimpse.id)}
+                        className="flex items-center gap-1 hover:scale-110 transition-transform"
+                        title="Like"
+                      >
+                        <Heart
+                          size={21}
+                          className={post.hasLiked ? 'text-rose-500 fill-rose-500' : 'text-stone-700'}
+                        />
+                        <span className="text-xs font-medium text-stone-600">{post.glimpse.likes || 0}</span>
+                      </button>
+
+                      <button
+                        onClick={() => toggleComments(post.glimpse.id)}
+                        className="flex items-center gap-1 hover:scale-110 transition-transform"
+                        title="Comments"
+                      >
+                        <MessageCircle
+                          size={21}
+                          className={activeComments === post.glimpse.id ? 'text-amber-700' : 'text-stone-700'}
+                        />
+                        <span className="text-xs font-medium text-stone-600">{post.glimpse.commentCount || 0}</span>
+                      </button>
+
+                      <button
+                        onClick={() => handleTremble(post.glimpse.id)}
+                        className={`flex items-center gap-1 hover:scale-110 transition-transform ${
+                          post.hasTrembled ? 'text-amber-600' : 'text-stone-700'
+                        }`}
+                        title="Tremble"
+                      >
+                        <span className="text-base">✨</span>
+                        <span className="text-xs font-medium text-stone-600">{post.glimpse.trembles || 0}</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => handleTearPage(post)}
+                        className={`px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                          isTorn
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-amber-600 text-white hover:bg-amber-700'
+                        }`}
+                        title="Tear page to send a friend request"
+                      >
+                        {isTorn ? <Check size={13} /> : <Scissors size={13} />}
+                        {isTorn ? 'Sent' : 'Tear Page'}
+                      </button>
+
+                      <button
+                        onClick={() => handleFlipPage(post)}
+                        className="px-3 py-1.5 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-semibold flex items-center gap-1 transition-colors"
+                        title="Flip page to skip"
+                      >
+                        Flip
+                        <ArrowRight size={13} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Comments Drawer */}
+                  {activeComments === post.glimpse.id && (
+                    <div className="pt-2 border-t border-amber-100 space-y-2">
+                      <div className="max-h-48 overflow-y-auto space-y-2">
+                        {(commentsByGlimpse[post.glimpse.id] || []).length === 0 ? (
+                          <p className="text-xs text-stone-400">No notes on this page yet — write the first!</p>
+                        ) : (
+                          (commentsByGlimpse[post.glimpse.id] || []).map((c: any) => (
+                            <div key={c.id} className="flex items-start gap-2 text-sm">
+                              <img
+                                src={c.user?.profilePhoto || `https://i.pravatar.cc/150?u=${c.user?.id}`}
+                                alt={c.user?.name || 'User'}
+                                className="w-6 h-6 rounded-full object-cover mt-0.5 flex-shrink-0"
+                              />
+                              <div className="flex-1 bg-amber-50/70 rounded-xl px-3 py-1.5">
+                                <span className="font-semibold text-stone-900 mr-1.5">
+                                  {c.user?.name || c.user?.username}
+                                </span>
+                                <span className="text-stone-700">{c.content}</span>
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleSubmitComment(post.glimpse.id);
+                        }}
+                        className="flex items-center gap-2 pt-1"
+                      >
+                        <input
+                          type="text"
+                          value={commentText}
+                          onChange={(e) => setCommentText(e.target.value)}
+                          placeholder="Leave a note on this page..."
+                          className="flex-1 px-3 py-2 rounded-full bg-stone-100 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!commentText.trim() || postingComment}
+                          className="px-4 py-2 rounded-full bg-stone-900 text-white text-xs font-semibold disabled:opacity-40"
+                        >
+                          {postingComment ? '...' : 'Post'}
+                        </button>
+                      </form>
+                    </div>
+                  )}
+                </div>
+              </motion.article>
+            );
+          })}
+        </AnimatePresence>
+      </div>
+    </div>
   );
 }

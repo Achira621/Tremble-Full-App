@@ -1,144 +1,391 @@
-import React, { useRef, useState } from 'react';
-import { Camera, X, Upload, Music, MapPin, Tag } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { BookOpen, Sparkles, X, ImagePlus, Globe, Lock, Loader } from 'lucide-react';
 import api from '../../services/api';
 
+interface BookOption {
+  id: string;
+  title: string;
+  slug: string;
+  emoji: string;
+}
+
 interface CreateGlimpseModalProps {
-    onClose: () => void;
-    onSuccess: () => void;
+  onClose: () => void;
+  onSuccess: () => void;
+}
+
+const DAILY_PROMPTS = [
+  { key: 'highlight', question: 'What was the highlight of your day?' },
+  { key: 'smile', question: 'What made you smile today?' },
+  { key: 'word', question: 'One word or feeling for today?' },
+];
+
+async function uploadToMediaEngine(file: File): Promise<string> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const base = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+  const uploadUrl =
+    typeof window !== 'undefined' &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1' &&
+    (!base || base.includes('localhost'))
+      ? '/api/media/upload'
+      : `${base}/api/media/upload`;
+
+  const res = await fetch(uploadUrl, { method: 'POST', body: formData });
+  const result = await res.json();
+  if (!result.success || !result.data?.url) {
+    throw new Error(result.error || 'Upload failed');
+  }
+  return result.data.url;
 }
 
 export function CreateGlimpseModal({ onClose, onSuccess }: CreateGlimpseModalProps) {
-    const [file, setFile] = useState<File | null>(null);
-    const [preview, setPreview] = useState<string | null>(null);
-    const [caption, setCaption] = useState('');
-    const [uploading, setUploading] = useState(false);
-    const fileInputRef = useRef<HTMLInputElement>(null);
+  const [pageType, setPageType] = useState<'daily' | 'moment'>('daily');
+  const [books, setBooks] = useState<BookOption[]>([]);
+  const [selectedBookId, setSelectedBookId] = useState<string>('');
+  const [isPublic, setIsPublic] = useState(true);
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [caption, setCaption] = useState('');
+  const [mood, setMood] = useState('reflective');
+  const [answers, setAnswers] = useState<Record<string, string>>({
+    highlight: '',
+    smile: '',
+    word: '',
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-    const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (e.target.files && e.target.files[0]) {
-            const selectedFile = e.target.files[0];
-            setFile(selectedFile);
-            setPreview(URL.createObjectURL(selectedFile));
-        }
-    };
+  useEffect(() => {
+    api.books.getMy().then((res) => {
+      if (res.success && Array.isArray(res.data)) {
+        setBooks(res.data);
+        const journal = res.data.find((b: any) => b.slug === 'journal') || res.data[0];
+        if (journal) setSelectedBookId(journal.id);
+      }
+    });
+  }, []);
 
-    const handleSubmit = async () => {
-        if (!file) return;
+  const handleFilesSelected = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const maxPhotos = pageType === 'daily' ? 4 : 1;
+    const remaining = maxPhotos - photos.length;
+    if (remaining <= 0) return;
 
-        try {
-            setUploading(true);
-            const formData = new FormData();
-            formData.append('photo', file);
-            formData.append('caption', caption);
-            formData.append('mood', 'vibing'); // Default mood for now
+    setUploadingPhoto(true);
+    setError('');
+    try {
+      const picked = Array.from(files).slice(0, remaining);
+      const urls: string[] = [];
+      for (const f of picked) {
+        const url = await uploadToMediaEngine(f);
+        urls.push(url);
+      }
+      setPhotos((prev) => [...prev, ...urls].slice(0, maxPhotos));
+    } catch (e: any) {
+      setError(e?.message || 'Could not upload photo');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
 
-            const response = await api.glimpses.create(formData);
+  const handleSubmit = async () => {
+    if (photos.length === 0) {
+      setError('Add at least 1 photo for your page.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      const formattedAnswers =
+        pageType === 'daily'
+          ? DAILY_PROMPTS.filter((p) => answers[p.key]?.trim()).map((p) => ({
+              question: p.question,
+              answer: answers[p.key].trim(),
+            }))
+          : [];
 
-            if (response.success) {
-                onSuccess();
-                onClose();
-            }
-        } catch (error) {
-            console.error('Upload failed:', error);
-            alert('Failed to upload glimpse');
-        } finally {
-            setUploading(false);
-        }
-    };
+      const res = await api.glimpses.createPage({
+        pageType,
+        bookId: selectedBookId || null,
+        photoUrl: photos[0],
+        collagePhotos: photos,
+        caption: caption.trim() || (pageType === 'daily' ? formattedAnswers[0]?.answer || 'A page from today' : ''),
+        mood,
+        answers: formattedAnswers,
+        isPublic,
+      });
 
-    return (
-        <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-3xl w-full max-w-md overflow-hidden shadow-2xl animate-in fade-in zoom-in duration-200">
+      if (res.success) {
+        onSuccess();
+        onClose();
+      } else {
+        setError(res.error || 'Could not save page');
+      }
+    } catch (e: any) {
+      setError(e?.message || 'Could not save page');
+    } finally {
+      setSaving(false);
+    }
+  };
 
-                {/* Header */}
-                <div className="p-4 flex items-center justify-between border-b border-gray-100">
-                    <h2 className="text-lg font-bold">New Glimpse</h2>
-                    <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-full">
-                        <X size={20} />
-                    </button>
-                </div>
+  const switchMode = (mode: 'daily' | 'moment') => {
+    setPageType(mode);
+    setError('');
+    if (mode === 'moment' && photos.length > 1) {
+      setPhotos([photos[0]]);
+    }
+    if (mode === 'daily') {
+      const journal = books.find((b) => b.slug === 'journal');
+      if (journal) setSelectedBookId(journal.id);
+    }
+  };
 
-                {/* Content */}
-                <div className="p-4 space-y-4">
-
-                    {/* File Picker */}
-                    <div
-                        className="aspect-[4/5] bg-gray-50 rounded-2xl border-2 border-dashed border-gray-200 flex flex-col items-center justify-center relative overflow-hidden cursor-pointer hover:bg-gray-100 transition-colors"
-                        onClick={() => !file && fileInputRef.current?.click()}
-                    >
-                        {preview ? (
-                            <>
-                                <img src={preview} alt="Preview" className="w-full h-full object-cover" />
-                                <button
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        setFile(null);
-                                        setPreview(null);
-                                    }}
-                                    className="absolute top-2 right-2 bg-black/50 p-1.5 rounded-full text-white hover:bg-black/70"
-                                >
-                                    <X size={16} />
-                                </button>
-                            </>
-                        ) : (
-                            <div className="text-center p-6">
-                                <div className="w-16 h-16 bg-purple-100 text-purple-600 rounded-full flex items-center justify-center mx-auto mb-3">
-                                    <Camera size={28} />
-                                </div>
-                                <p className="font-semibold text-gray-900">Upload a Photo</p>
-                                <p className="text-sm text-gray-500 mt-1">Tap to select from gallery</p>
-                            </div>
-                        )}
-                        <input
-                            ref={fileInputRef}
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={handleFileSelect}
-                        />
-                    </div>
-
-                    {/* Caption Input */}
-                    <div className="space-y-3">
-                        <input
-                            type="text"
-                            placeholder="Write a caption..."
-                            value={caption}
-                            onChange={(e) => setCaption(e.target.value)}
-                            className="w-full px-4 py-3 rounded-xl bg-gray-50 border-none focus:ring-2 focus:ring-purple-500/20 text-sm"
-                        />
-
-                        {/* Quick Actions (Visual only for now) */}
-                        <div className="flex gap-2 text-gray-400">
-                            <button className="flex-1 py-2 rounded-lg bg-gray-50 hover:bg-gray-100 flex items-center justify-center gap-2 text-xs font-medium">
-                                <Music size={14} /> Add Music
-                            </button>
-                            <button className="flex-1 py-2 rounded-lg bg-gray-50 hover:bg-gray-100 flex items-center justify-center gap-2 text-xs font-medium">
-                                <MapPin size={14} /> Location
-                            </button>
-                        </div>
-                    </div>
-
-                    {/* Submit Button */}
-                    <button
-                        onClick={handleSubmit}
-                        disabled={!file || uploading}
-                        className={`w-full py-3.5 rounded-xl font-semibold text-white shadow-lg shadow-purple-500/25 flex items-center justify-center gap-2 transition-all ${!file || uploading
-                                ? 'bg-gray-300 shadow-none cursor-not-allowed'
-                                : 'bg-gradient-to-r from-pink-500 to-purple-600 hover:scale-[1.02] active:scale-[0.98]'
-                            }`}
-                    >
-                        {uploading ? (
-                            <>Uploading...</>
-                        ) : (
-                            <>
-                                <Upload size={18} /> Post Glimpse
-                            </>
-                        )}
-                    </button>
-
-                </div>
-            </div>
+  return (
+    <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[150] flex items-center justify-center p-4">
+      <div className="bg-[#FFFDF8] border border-amber-200/70 rounded-3xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-amber-200/60 flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-serif font-bold text-stone-900">Write a New Page</h2>
+            <p className="text-xs text-stone-500">Saved permanently in your book of life</p>
+          </div>
+          <button onClick={onClose} className="p-2 rounded-full hover:bg-amber-100/70 text-stone-600">
+            <X size={20} />
+          </button>
         </div>
-    );
+
+        {/* Mode Switcher (2 Parts of Glimpse) */}
+        <div className="px-5 pt-4">
+          <div className="grid grid-cols-2 gap-2 p-1 bg-amber-100/60 rounded-2xl">
+            <button
+              onClick={() => switchMode('daily')}
+              className={`py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                pageType === 'daily'
+                  ? 'bg-white text-stone-900 shadow-sm'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <BookOpen size={16} />
+              Daily Page
+            </button>
+            <button
+              onClick={() => switchMode('moment')}
+              className={`py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                pageType === 'moment'
+                  ? 'bg-white text-stone-900 shadow-sm'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <Sparkles size={16} />
+              Special Moment
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Body */}
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          {/* Live Collage Preview + Photo Uploader */}
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+                {pageType === 'daily' ? `Collage Photos (${photos.length}/4)` : 'Moment Photo'}
+              </span>
+              {photos.length < (pageType === 'daily' ? 4 : 1) && (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploadingPhoto}
+                  className="text-xs font-semibold text-amber-700 hover:text-amber-800 flex items-center gap-1"
+                >
+                  <ImagePlus size={14} />
+                  {uploadingPhoto ? 'Uploading...' : 'Add Photo'}
+                </button>
+              )}
+            </div>
+
+            {photos.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploadingPhoto}
+                className="w-full h-44 rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/50 hover:bg-amber-50 flex flex-col items-center justify-center text-amber-800 transition-colors"
+              >
+                {uploadingPhoto ? (
+                  <Loader className="animate-spin mb-2" size={24} />
+                ) : (
+                  <ImagePlus size={28} className="mb-2" />
+                )}
+                <span className="text-sm font-medium">
+                  {pageType === 'daily' ? 'Upload up to 4 photos to build your collage' : 'Upload a special moment photo'}
+                </span>
+              </button>
+            ) : (
+              <div
+                className={`grid gap-1.5 rounded-2xl overflow-hidden bg-stone-100 p-1 ${
+                  photos.length === 1
+                    ? 'grid-cols-1'
+                    : photos.length === 2
+                    ? 'grid-cols-2'
+                    : 'grid-cols-2'
+                }`}
+              >
+                {photos.map((url, idx) => (
+                  <div
+                    key={url + idx}
+                    className={`relative rounded-xl overflow-hidden ${
+                      photos.length === 3 && idx === 0 ? 'col-span-2 aspect-[16/9]' : 'aspect-square'
+                    }`}
+                  >
+                    <img src={url} alt={`Page photo ${idx + 1}`} className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                      className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-red-600"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              multiple={pageType === 'daily'}
+              className="hidden"
+              onChange={(e) => {
+                handleFilesSelected(e.target.files);
+                e.target.value = '';
+              }}
+            />
+          </div>
+
+          {/* Daily Reflective Prompts */}
+          {pageType === 'daily' && (
+            <div className="space-y-3 bg-amber-50/60 border border-amber-200/60 rounded-2xl p-3.5">
+              <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">
+                End-of-day reflections
+              </p>
+              {DAILY_PROMPTS.map((p) => (
+                <div key={p.key}>
+                  <label className="block text-xs font-medium text-stone-700 mb-1">{p.question}</label>
+                  <input
+                    type="text"
+                    value={answers[p.key]}
+                    onChange={(e) => setAnswers((prev) => ({ ...prev, [p.key]: e.target.value }))}
+                    placeholder="Write a short note..."
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-amber-200 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Caption / Page Note */}
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wide text-stone-500 mb-1">
+              {pageType === 'daily' ? 'Closing note' : 'Story / Caption'}
+            </label>
+            <textarea
+              rows={2}
+              value={caption}
+              onChange={(e) => setCaption(e.target.value)}
+              placeholder={pageType === 'daily' ? 'Anything else to remember about today...' : 'Tell the story behind this moment...'}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-amber-200 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 resize-none"
+            />
+          </div>
+
+          {/* Book Picker + Mood */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wide text-stone-500 mb-1">
+                Save to Book
+              </label>
+              <select
+                value={selectedBookId}
+                onChange={(e) => setSelectedBookId(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl bg-white border border-amber-200 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
+              >
+                {books.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.emoji} {b.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wide text-stone-500 mb-1">
+                Mood
+              </label>
+              <select
+                value={mood}
+                onChange={(e) => setMood(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl bg-white border border-amber-200 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
+              >
+                <option value="reflective">Reflective</option>
+                <option value="joyful">Joyful</option>
+                <option value="vibing">Vibing</option>
+                <option value="calm">Calm</option>
+                <option value="grateful">Grateful</option>
+                <option value="adventurous">Adventurous</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Public / Private Page Toggle */}
+          <div className="flex items-center justify-between p-3 rounded-2xl bg-stone-100/80">
+            <div className="flex items-center gap-2.5">
+              {isPublic ? <Globe size={18} className="text-emerald-600" /> : <Lock size={18} className="text-stone-600" />}
+              <div>
+                <p className="text-sm font-semibold text-stone-900">
+                  {isPublic ? 'Public Page' : 'Private Page'}
+                </p>
+                <p className="text-xs text-stone-500">
+                  {isPublic ? 'Appears on the Feed & your public books' : 'Only visible to you in your book'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsPublic((v) => !v)}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                isPublic ? 'bg-emerald-600 text-white' : 'bg-stone-700 text-white'
+              }`}
+            >
+              {isPublic ? 'Public' : 'Private'}
+            </button>
+          </div>
+
+          {error && <p className="text-xs font-medium text-red-600">{error}</p>}
+        </div>
+
+        {/* Footer Action */}
+        <div className="px-5 py-4 border-t border-amber-200/60 bg-white">
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={saving || uploadingPhoto || photos.length === 0}
+            className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-600 via-orange-500 to-rose-500 text-white font-semibold shadow-md disabled:opacity-40 flex items-center justify-center gap-2"
+          >
+            {saving ? (
+              <>
+                <Loader className="animate-spin" size={18} />
+                Binding page into book...
+              </>
+            ) : (
+              <>
+                <BookOpen size={18} />
+                Save Page ({isPublic ? 'Public' : 'Private'})
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }

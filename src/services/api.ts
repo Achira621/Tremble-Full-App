@@ -497,6 +497,8 @@ class TrembleAPI {
     // Glimpses
     glimpses = {
         getMy: async (): Promise<ApiResponse<any[]>> => { return this.request('/api/glimpses/my'); },
+        createPage: async (payload: any): Promise<ApiResponse<any>> => { return this.request('/api/glimpses', { method: 'POST', body: JSON.stringify(payload) }); },
+        toggleVisibility: async (id: string, isPublic: boolean): Promise<ApiResponse<any>> => { return this.request(`/api/glimpses/${id}/visibility`, { method: 'PATCH', body: JSON.stringify({ isPublic }) }); },
         getComments: async (id: string): Promise<ApiResponse<any[]>> => { return this.request(`/api/glimpses/${id}/comments`); },
         comment: async (id: string, content: string): Promise<ApiResponse<any>> => { return this.request(`/api/glimpses/${id}/comment`, { method: 'POST', body: JSON.stringify({ content }) }); },
         getFeed: async (limit = 20): Promise<ApiResponse<any[]>> => {
@@ -530,6 +532,13 @@ class TrembleAPI {
                 body: JSON.stringify({ duration }),
             });
         },
+    };
+
+    // Books (Journal, Travel Book, Pattern Book, custom)
+    books = {
+        getMy: async (): Promise<ApiResponse<any[]>> => { return this.request('/api/books/my'); },
+        create: async (data: { title: string; emoji?: string; description?: string; isPublic?: boolean }): Promise<ApiResponse<any>> => { return this.request('/api/books', { method: 'POST', body: JSON.stringify(data) }); },
+        getUserPublicBooks: async (userId: string): Promise<ApiResponse<{ frontpage: any; books: any[] }>> => { return this.request(`/api/books/user/${userId}`); },
     };
 
     // Vibes

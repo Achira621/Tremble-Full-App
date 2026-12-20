@@ -17,6 +17,7 @@ import discoveryRoutes from './routes/discovery.routes';
 import glimpseRoutes from './routes/glimpses.routes';
 import engagementRoutes from './routes/engagement.routes';
 import messageRoutes from './routes/message.routes';
+import bookRoutes from './routes/book.routes';
 
 // Middleware
 import { errorHandler } from './middleware/error.middleware';
@@ -233,6 +234,7 @@ app.use('/api/discovery', apiLimiter, discoveryRoutes);
 app.use('/api/glimpses', apiLimiter, glimpseRoutes);
 app.use('/api/engagement', apiLimiter, engagementRoutes);
 app.use('/api/messages', apiLimiter, messageRoutes);
+app.use('/api/books', apiLimiter, bookRoutes);
 
 // 404 handler
 app.use((_req: Request, res: Response) => {

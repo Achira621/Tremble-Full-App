@@ -9,42 +9,100 @@ import { optimizeImage } from '../utils/imageProcessor';
 // ==========================================
 export const createGlimpse = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
-        const { caption, mood, location, musicTrack, tags } = req.body;
+        const {
+            caption,
+            mood,
+            location,
+            musicTrack,
+            tags,
+            bookId,
+            pageType = 'moment',
+            collagePhotos,
+            answers,
+            isPublic = true,
+            photoUrl: bodyPhotoUrl,
+        } = req.body;
         const userId = req.user.id;
 
-        // Get photo URL from uploaded file (InsForge Storage)
-        if (!req.file) {
-            throw new AppError('Photo is required', 400);
+        let photoUrl: string | null = bodyPhotoUrl || null;
+        let finalCollage: string[] = [];
+
+        if (Array.isArray(collagePhotos)) {
+            finalCollage = collagePhotos.filter(Boolean);
+        } else if (typeof collagePhotos === 'string') {
+            try {
+                const parsed = JSON.parse(collagePhotos);
+                if (Array.isArray(parsed)) finalCollage = parsed.filter(Boolean);
+            } catch {
+                finalCollage = [];
+            }
         }
 
-        // Process image in memory
-        const optimizedBuffer = await optimizeImage(req.file.buffer, { width: 1080, format: 'webp' });
+        if (req.file) {
+            // Process single uploaded file in memory
+            const optimizedBuffer = await optimizeImage(req.file.buffer, { width: 1080, format: 'webp' });
+            const timestamp = Date.now();
+            const fileName = `glimpse_${timestamp}.webp`;
 
-        // Upload to InsForge Storage
-        const timestamp = Date.now();
-        const fileName = `glimpse_${timestamp}.webp`;
-        
-        const { error: uploadError } = await insforge.storage
-            .from('photos')
-            .upload(fileName, new Blob([optimizedBuffer]));
+            const { error: uploadError } = await insforge.storage
+                .from('photos')
+                .upload(fileName, new Blob([optimizedBuffer]));
 
-        if (uploadError) throw uploadError;
+            if (uploadError) throw uploadError;
+            photoUrl = insforge.storage.from('photos').getPublicUrl(fileName);
+        }
 
-        // Get public URL
-        const photoUrl = insforge.storage.from('photos').getPublicUrl(fileName);
+        if (!photoUrl && finalCollage.length > 0) {
+            photoUrl = finalCollage[0];
+        }
+        if (photoUrl && finalCollage.length === 0) {
+            finalCollage = [photoUrl];
+        }
 
-        const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+        if (!photoUrl) {
+            throw new AppError('At least one photo is required', 400);
+        }
+
+        let parsedAnswers: any[] = [];
+        if (Array.isArray(answers)) {
+            parsedAnswers = answers;
+        } else if (typeof answers === 'string') {
+            try {
+                const p = JSON.parse(answers);
+                if (Array.isArray(p)) parsedAnswers = p;
+            } catch {
+                parsedAnswers = [];
+            }
+        }
+
+        // Compute sequential page number for the user's life book
+        const { count: existingCount } = await insforge.database
+            .from('glimpses')
+            .select('id', { count: 'exact' })
+            .eq('user_id', userId);
+        const pageNumber = (existingCount || 0) + 1;
+
+        const isPublicBool = isPublic === false || isPublic === 'false' ? false : true;
+        // Daily/book pages stay saved forever (far-future expiry); classic moments keep 1-year window
+        const expiresAt = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
 
         const { data: glimpses, error: createError } = await insforge.database
             .from('glimpses')
             .insert([{
                 user_id: userId,
+                book_id: bookId || null,
                 photo_url: photoUrl,
-                caption,
+                collage_photos: finalCollage,
+                page_type: pageType === 'daily' ? 'daily' : 'moment',
+                answers_json: parsedAnswers,
+                is_public: isPublicBool,
+                page_number: pageNumber,
+                caption: caption || '',
                 mood: mood || 'vibing',
                 location: location || null,
                 music_track: musicTrack || null,
                 tags: tags || [],
+                is_active: true,
                 expires_at: expiresAt
             }])
             .select();
@@ -56,6 +114,30 @@ export const createGlimpse = async (req: AuthRequest, res: Response, next: NextF
             success: true,
             data: glimpses[0]
         });
+    } catch (error) {
+        next(error);
+    }
+};
+
+export const toggleVisibility = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+        const { id } = req.params;
+        const { isPublic } = req.body;
+        const userId = req.user.id;
+
+        const { data: updated, error } = await insforge.database
+            .from('glimpses')
+            .update({ is_public: Boolean(isPublic) })
+            .eq('id', id)
+            .eq('user_id', userId)
+            .select()
+            .single();
+
+        if (error || !updated) {
+            res.status(404).json({ success: false, error: 'Page not found' });
+            return;
+        }
+        res.status(200).json({ success: true, data: updated });
     } catch (error) {
         next(error);
     }
@@ -85,12 +167,11 @@ export const getFeed = async (req: AuthRequest, res: Response, next: NextFunctio
             viewedGlimpses = [...new Set(viewedGlimpses)];
         }
 
-        // 2. Fetch fresh glimpses (newest first so newly shared glimpses appear immediately)
+        // 2. Fetch fresh public pages (newest first)
         let query = insforge.database
             .from('glimpses')
-            .select('id, user_id, photo_url, caption, mood, location, music_track, views, likes, comments, trembles, created_at, user:users!user_id(id, username, full_name, profile_photo, age)')
+            .select('id, user_id, book_id, page_type, collage_photos, answers_json, is_public, page_number, photo_url, caption, mood, location, music_track, views, likes, comments, trembles, created_at, user:users!user_id(id, username, full_name, profile_photo, age)')
             .eq('is_active', true)
-            .gt('expires_at', new Date().toISOString())
             .order('created_at', { ascending: false })
             .limit(limit);
 
@@ -102,9 +183,9 @@ export const getFeed = async (req: AuthRequest, res: Response, next: NextFunctio
         const { data: feed, error: feedError } = await query;
         if (feedError) throw feedError;
 
-        // Filter out legacy rows with null photo_url and keep newest first
+        // Only public pages appear on other people's Feed; keep newest first
         const sortedFeed = (feed || [])
-            .filter((item: any) => Boolean(item.photo_url))
+            .filter((item: any) => item.is_public !== false && (Boolean(item.photo_url) || (Array.isArray(item.collage_photos) && item.collage_photos.length > 0)))
             .sort((a: any, b: any) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
         const formattedFeed = sortedFeed.map((item: any) => {
@@ -112,7 +193,13 @@ export const getFeed = async (req: AuthRequest, res: Response, next: NextFunctio
             return {
                 glimpse: {
                     id: item.id,
-                    userId: userObj.id,
+                    userId: userObj.id || item.user_id,
+                    bookId: item.book_id || null,
+                    pageType: item.page_type || 'moment',
+                    collagePhotos: Array.isArray(item.collage_photos) && item.collage_photos.length > 0 ? item.collage_photos : (item.photo_url ? [item.photo_url] : []),
+                    answers: Array.isArray(item.answers_json) ? item.answers_json : [],
+                    isPublic: item.is_public !== false,
+                    pageNumber: item.page_number || 1,
                     photoUrl: item.photo_url,
                     caption: item.caption,
                     mood: item.mood,

@@ -6,7 +6,7 @@ import crypto from 'crypto';
 import { Pool } from 'pg';
 
 const SAFE_IDENT = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
-const JSON_COLUMNS = new Set(['badges']);
+const JSON_COLUMNS = new Set(['badges', 'answers_json']);
 
 let _pool: Pool | null = null;
 
