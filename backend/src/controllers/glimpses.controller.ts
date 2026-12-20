@@ -85,10 +85,10 @@ export const getFeed = async (req: AuthRequest, res: Response, next: NextFunctio
             viewedGlimpses = [...new Set(viewedGlimpses)];
         }
 
-        // 2. Fetch fresh glimpses
+        // 2. Fetch fresh glimpses (newest first so newly shared glimpses appear immediately)
         let query = insforge.database
             .from('glimpses')
-            .select('id, photo_url, caption, mood, location, music_track, views, likes, comments, trembles, created_at, user:users!user_id(id, full_name, profile_photo, age)')
+            .select('id, photo_url, caption, mood, location, music_track, views, likes, comments, trembles, created_at, user:users!user_id(id, username, full_name, profile_photo, age)')
             .eq('is_active', true)
             .gt('expires_at', new Date().toISOString())
             .order('created_at', { ascending: false })
@@ -102,32 +102,35 @@ export const getFeed = async (req: AuthRequest, res: Response, next: NextFunctio
         const { data: feed, error: feedError } = await query;
         if (feedError) throw feedError;
 
-        // Optionally sort by virality score in memory instead of db to keep it simple
-        const sortedFeed = (feed || []).sort((a: any, b: any) => {
-            const scoreA = (a.likes || 0) + (a.comments || 0) + ((a.views || 0) / 10);
-            const scoreB = (b.likes || 0) + (b.comments || 0) + ((b.views || 0) / 10);
-            return scoreB - scoreA;
-        });
+        // Filter out legacy rows with null photo_url and keep newest first
+        const sortedFeed = (feed || [])
+            .filter((item: any) => Boolean(item.photo_url))
+            .sort((a: any, b: any) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
         const formattedFeed = sortedFeed.map((item: any) => {
             const userObj = item.user || {};
             return {
                 glimpse: {
                     id: item.id,
+                    userId: userObj.id,
                     photoUrl: item.photo_url,
                     caption: item.caption,
                     mood: item.mood,
                     location: item.location,
                     musicTrack: item.music_track,
-                    views: item.views,
-                    likes: item.likes,
-                    comments: item.comments,
-                    trembles: item.trembles
+                    views: item.views || 0,
+                    likes: item.likes || 0,
+                    comments: item.comments || 0,
+                    commentCount: item.comments || 0,
+                    trembles: item.trembles || 0,
+                    createdAt: item.created_at,
                 },
                 user: {
                     id: userObj.id,
-                    name: userObj.full_name,
+                    username: userObj.username,
+                    name: userObj.full_name || userObj.username || 'User',
                     avatar: userObj.profile_photo,
+                    profilePhoto: userObj.profile_photo,
                     age: userObj.age
                 },
                 hasLiked: false,
