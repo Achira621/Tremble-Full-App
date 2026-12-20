@@ -2,6 +2,7 @@
  * Neon Postgres drop-in adapter matching the subset of @insforge/sdk used by Tremble controllers.
  * Uses a pooled pg.Pool optimized for Vercel Serverless Functions.
  */
+import crypto from 'crypto';
 import { Pool } from 'pg';
 
 const SAFE_IDENT = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
@@ -358,13 +359,101 @@ export const neonClient = {
     storage: {
         from(_bucketName: string) {
             return {
-                async upload(_fileName: string, _fileData: any) {
-                    return { data: null, error: { message: 'Cloud object storage not configured for Neon mode' } };
+                async upload(fileName: string, fileData: any) {
+                    try {
+                        const stored = await storeNeonMedia(fileData);
+                        return { data: { path: fileName, hash: stored.hash, url: stored.url, deduplicated: stored.deduplicated }, error: null };
+                    } catch (err: any) {
+                        return { data: null, error: { message: err.message } };
+                    }
                 },
                 getPublicUrl(fileName: string) {
-                    return `/uploads/${fileName}`;
+                    return `/api/media/${fileName}`;
                 },
             };
         },
     },
 };
+
+export async function storeNeonMedia(input: any) {
+    const pool = getPool();
+    let rawBuffer: Buffer;
+    if (Buffer.isBuffer(input)) rawBuffer = input;
+    else if (input instanceof Uint8Array) rawBuffer = Buffer.from(input);
+    else if (typeof input === 'string') rawBuffer = Buffer.from(input);
+    else if (input && typeof input.arrayBuffer === 'function') rawBuffer = Buffer.from(await input.arrayBuffer());
+    else throw new Error('Unsupported media buffer input');
+
+    let finalBuffer = rawBuffer;
+    let mimeType = 'image/webp';
+    try {
+        // Compress & strip EXIF metadata via Sharp (same efficiency goals as Meta image ladder)
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const sharp = require('sharp');
+        finalBuffer = await sharp(rawBuffer)
+            .rotate()
+            .resize(1080, null, { fit: 'inside', withoutEnlargement: true })
+            .webp({ quality: 80, effort: 4 })
+            .toBuffer();
+    } catch {
+        mimeType = 'application/octet-stream';
+    }
+
+    const hash = crypto.createHash('sha256').update(finalBuffer).digest('hex');
+    const existing = await pool.query('SELECT hash, original_size, stored_size FROM media_blobs WHERE hash = $1 LIMIT 1', [hash]);
+    if (existing.rows[0]) {
+        await pool.query('UPDATE media_blobs SET ref_count = ref_count + 1 WHERE hash = $1', [hash]);
+        return {
+            hash,
+            url: `/api/media/${hash}`,
+            deduplicated: true,
+            originalSize: existing.rows[0].original_size,
+            storedSize: existing.rows[0].stored_size,
+        };
+    }
+
+    await pool.query(
+        'INSERT INTO media_blobs (hash, mime_type, data, original_size, stored_size, ref_count) VALUES ($1, $2, $3, $4, $5, 1)',
+        [hash, mimeType, finalBuffer, rawBuffer.length, finalBuffer.length]
+    );
+    return {
+        hash,
+        url: `/api/media/${hash}`,
+        deduplicated: false,
+        originalSize: rawBuffer.length,
+        storedSize: finalBuffer.length,
+    };
+}
+
+export async function getNeonMedia(hash: string) {
+    const pool = getPool();
+    const res = await pool.query('SELECT hash, mime_type, data FROM media_blobs WHERE hash = $1 LIMIT 1', [hash]);
+    return res.rows[0] || null;
+}
+
+export async function getNeonMediaStats() {
+    const pool = getPool();
+    const res = await pool.query(`
+        SELECT
+            COUNT(*)::int AS "uniqueAssets",
+            COALESCE(SUM(ref_count), 0)::int AS "totalReferences",
+            COALESCE(SUM(original_size), 0)::bigint AS "totalOriginalBytes",
+            COALESCE(SUM(stored_size), 0)::bigint AS "totalStoredBytes",
+            COALESCE(SUM(original_size::bigint * ref_count::bigint), 0)::bigint AS "logicalBytes"
+        FROM media_blobs
+    `);
+    const r = res.rows[0] || {};
+    const uniqueAssets = Number(r.uniqueAssets || 0);
+    const totalReferences = Number(r.totalReferences || 0);
+    const logical = Number(r.logicalBytes || 0);
+    const stored = Number(r.totalStoredBytes || 0);
+    return {
+        engine: 'neon-postgres-content-addressed',
+        uniqueAssets,
+        totalReferences,
+        dedupHits: Math.max(0, totalReferences - uniqueAssets),
+        totalOriginalMB: Math.round((Number(r.totalOriginalBytes || 0) / 1024 / 1024) * 1000) / 1000,
+        totalStoredMB: Math.round((stored / 1024 / 1024) * 1000) / 1000,
+        efficiencySavingsPct: logical > 0 ? Math.round(((logical - stored) / logical) * 1000) / 10 : 0,
+    };
+}

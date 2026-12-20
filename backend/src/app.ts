@@ -1,5 +1,6 @@
 import express, { Application, Request, Response } from 'express';
 import path from 'path';
+import multer from 'multer';
 import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
@@ -21,6 +22,7 @@ import { errorHandler } from './middleware/error.middleware';
 import { apiLimiter } from './middleware/ratelimit.middleware';
 import { logger } from './utils/logger';
 import { insforge, isLocalDb, isNeonDb } from './config/database'; // NEW db client
+import { storeNeonMedia, getNeonMedia, getNeonMediaStats } from './config/neonAdapter';
 
 const app: Application = express();
 
@@ -84,6 +86,72 @@ if (isLocalDb && typeof insforge.serveMedia === 'function') {
     app.get('/media/:hash', insforge.serveMedia);
     app.get('/api/media/stats', (_req: Request, res: Response) => {
         res.status(200).json({ success: true, data: insforge.getMediaStats() });
+    });
+}
+
+// Unified content-addressed media upload endpoint (used by Onboarding & replaces Cloudinary)
+const mediaUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 10 * 1024 * 1024 },
+});
+
+app.post('/api/media/upload', mediaUpload.any(), async (req: Request, res: Response) => {
+    try {
+        const files = (req as any).files as Express.Multer.File[] | undefined;
+        const file = files && files.length > 0 ? files[0] : (req as any).file;
+        if (!file || !file.buffer) {
+            return res.status(400).json({ success: false, error: 'No image file provided' });
+        }
+
+        if (isNeonDb) {
+            const stored = await storeNeonMedia(file.buffer);
+            return res.status(201).json({ success: true, data: stored });
+        }
+
+        if (isLocalDb) {
+            const { data, error } = await insforge.storage.from('photos').upload(file.originalname || `upload_${Date.now()}.webp`, file.buffer);
+            if (error) throw error;
+            return res.status(201).json({ success: true, data });
+        }
+
+        return res.status(503).json({ success: false, error: 'No media storage backend configured' });
+    } catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Media upload failed' });
+    }
+});
+
+// Neon Postgres content-addressed media stats & immutable streaming
+if (isNeonDb) {
+    app.get('/api/media/stats', async (_req: Request, res: Response) => {
+        try {
+            return res.status(200).json({ success: true, data: await getNeonMediaStats() });
+        } catch (error: any) {
+            return res.status(500).json({ success: false, error: error.message });
+        }
+    });
+
+    app.get('/api/media/:hash', async (req: Request, res: Response) => {
+        try {
+            const hash = String(req.params.hash || '').replace(/[^a-f0-9]/gi, '').toLowerCase();
+            if (!/^[a-f0-9]{64}$/.test(hash)) {
+                return res.status(400).json({ success: false, error: 'Invalid media hash' });
+            }
+            const etag = `"${hash}"`;
+            if (req.headers['if-none-match'] === etag) {
+                return res.status(304).end();
+            }
+            const asset = await getNeonMedia(hash);
+            if (!asset) {
+                return res.status(404).json({ success: false, error: 'Media not found' });
+            }
+            res.setHeader('Content-Type', asset.mime_type || 'image/webp');
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            res.setHeader('ETag', etag);
+            res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+            return res.send(asset.data);
+        } catch (error: any) {
+            return res.status(500).json({ success: false, error: error.message });
+        }
     });
 }
 

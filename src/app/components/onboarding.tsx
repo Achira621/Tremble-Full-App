@@ -49,24 +49,28 @@ export function Onboarding({ onComplete }: OnboardingProps) {
       setUploading(true);
       const formData = new FormData();
       formData.append('file', file);
-      formData.append('upload_preset', 'tremble_unsigned');
-      formData.append('folder', 'tremble_uploads');
 
-      // Upload directly to Cloudinary (bypasses backend)
-      const response = await fetch('https://api.cloudinary.com/v1_1/dodxjkgsx/image/upload', {
+      // Upload through our own content-addressed WebP media engine (no Cloudinary)
+      const base = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+      const uploadUrl = typeof window !== 'undefined' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1' && (!base || base.includes('localhost'))
+        ? '/api/media/upload'
+        : `${base}/api/media/upload`;
+
+      const response = await fetch(uploadUrl, {
         method: 'POST',
         body: formData,
       });
 
-      const data = await response.json();
+      const result = await response.json();
+      const uploadedUrl = result?.data?.url;
 
-      if (data.secure_url) {
+      if (result.success && uploadedUrl) {
         const newPhotos = [...photos];
-        newPhotos[index] = data.secure_url;
+        newPhotos[index] = uploadedUrl;
         setPhotos(newPhotos.filter(p => p)); // Remove empty slots
       } else {
-        console.error('Cloudinary response:', data);
-        alert('Photo upload failed. Please try again.');
+        console.error('Media upload response:', result);
+        alert(result.error || 'Photo upload failed. Please try again.');
       }
     } catch (error) {
       console.error('Upload error:', error);
