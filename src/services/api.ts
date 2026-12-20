@@ -114,18 +114,43 @@ export interface Conversation {
     createdAt: string;
 }
 
-// Token Management
+// Token Management (persisted in localStorage so closing the browser keeps the user logged in)
+const TOKEN_KEY = 'tremble_token';
+
 export const TokenManager = {
     getToken: (): string | null => {
-        return sessionStorage.getItem('tremble_token');
+        try {
+            const stored = localStorage.getItem(TOKEN_KEY);
+            if (stored) return stored;
+            // One-time seamless migration from legacy sessionStorage
+            const legacy = sessionStorage.getItem(TOKEN_KEY);
+            if (legacy) {
+                localStorage.setItem(TOKEN_KEY, legacy);
+                sessionStorage.removeItem(TOKEN_KEY);
+                return legacy;
+            }
+            return null;
+        } catch {
+            return null;
+        }
     },
 
     setToken: (token: string): void => {
-        sessionStorage.setItem('tremble_token', token);
+        try {
+            localStorage.setItem(TOKEN_KEY, token);
+            sessionStorage.removeItem(TOKEN_KEY);
+        } catch {
+            // ignore storage quota errors
+        }
     },
 
     removeToken: (): void => {
-        sessionStorage.removeItem('tremble_token');
+        try {
+            localStorage.removeItem(TOKEN_KEY);
+            sessionStorage.removeItem(TOKEN_KEY);
+        } catch {
+            // ignore
+        }
     },
 
     getAuthHeaders: (): HeadersInit => {

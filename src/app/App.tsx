@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Home, Compass, MessageCircle, User, PlusCircle } from 'lucide-react';
+import { Home, Compass, MessageCircle, User, PlusCircle, X, Check } from 'lucide-react';
 import { Onboarding, UserProfile } from './components/onboarding';
 import { Discovery } from './components/discovery';
 import { Feed } from './components/feed';
@@ -10,43 +10,104 @@ import api from '../services/api';
 
 type View = 'feed' | 'discover' | 'messages' | 'profile';
 
-interface Profile {
-  id: string;
-  name: string;
-  age: string;
-  bio: string;
-  interests: string[];
-  photos: string[];
+interface UserSettings {
+  privateProfile: boolean;
+  showAge: boolean;
+  notifyMatches: boolean;
+  notifyMessages: boolean;
+}
+
+const SETTINGS_KEY = 'tremble_user_settings';
+const DEFAULT_SETTINGS: UserSettings = {
+  privateProfile: false,
+  showAge: true,
+  notifyMatches: true,
+  notifyMessages: true,
+};
+
+function loadSettings(): UserSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    return raw ? { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } : DEFAULT_SETTINGS;
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
 }
 
 export default function App() {
   const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [currentView, setCurrentView] = useState<View>('feed');
-  const [likes, setLikes] = useState<Profile[]>([]);
-  const [passes, setPasses] = useState<Profile[]>([]);
-  const [superLikes, setSuperLikes] = useState<Profile[]>([]);
+  const [likes, setLikes] = useState<any[]>([]);
+  const [passes, setPasses] = useState<any[]>([]);
+  const [superLikes, setSuperLikes] = useState<any[]>([]);
+  const [matchesCount, setMatchesCount] = useState(0);
   const [showUploadModal, setShowUploadModal] = useState(false);
+  const [feedRefreshKey, setFeedRefreshKey] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Check for existing session on mount
+  // Settings / Edit Profile modals
+  const [activeModal, setActiveModal] = useState<'edit' | 'privacy' | 'notifications' | null>(null);
+  const [settings, setSettings] = useState<UserSettings>(loadSettings);
+  const [editName, setEditName] = useState('');
+  const [editAge, setEditAge] = useState('');
+  const [editBio, setEditBio] = useState('');
+  const [editInterests, setEditInterests] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [saveMessage, setSaveMessage] = useState('');
+
+  const fetchMatchesCount = async () => {
+    try {
+      const res = await api.matches.getMatches();
+      if (res.success && Array.isArray(res.data)) {
+        setMatchesCount(res.data.length);
+      }
+    } catch {
+      // keep existing count
+    }
+  };
+
+  // Load real session & profile from backend on mount (persisted in localStorage)
   useEffect(() => {
     const checkSession = async () => {
       const token = TokenManager.getToken();
       if (token) {
-        // Token exists - session is valid, proceed with minimal user data
-        // The actual profile data will be fetched when needed
-        setUserProfile({
-          id: 'session',
-          name: 'User',
-          age: 25,
-          bio: '',
-          bioText: '',
-          interests: [],
-          photos: [],
-          vibeBadges: [],
-        });
-        setHasCompletedOnboarding(true);
+        try {
+          const me = await api.auth.getCurrentUser();
+          if (me.success && me.data) {
+            const d: any = me.data;
+            const rawPhotos = Array.isArray(d.photos) ? d.photos : [];
+            const photoUrls = rawPhotos.map((p: any) => (typeof p === 'string' ? p : p?.url)).filter(Boolean);
+            setUserProfile({
+              id: d.id,
+              name: d.name || d.fullName || d.username || 'User',
+              age: d.age || 25,
+              bio: d.bio || '',
+              bioText: d.bio || '',
+              interests: Array.isArray(d.interests) ? d.interests : [],
+              photos: photoUrls,
+              vibeBadges: Array.isArray(d.vibeBadges) ? d.vibeBadges : [],
+            });
+            setHasCompletedOnboarding(true);
+            fetchMatchesCount();
+          } else {
+            // Token expired or invalid
+            TokenManager.removeToken();
+          }
+        } catch {
+          // Network blip: keep user logged in instead of forcing logout
+          setHasCompletedOnboarding(true);
+          setUserProfile({
+            id: 'session',
+            name: 'User',
+            age: 25,
+            bio: '',
+            bioText: '',
+            interests: [],
+            photos: [],
+            vibeBadges: [],
+          });
+        }
       }
       setIsLoading(false);
     };
@@ -56,23 +117,101 @@ export default function App() {
   const handleOnboardingComplete = (profile: UserProfile) => {
     setUserProfile(profile);
     setHasCompletedOnboarding(true);
+    fetchMatchesCount();
   };
 
-  const handleLike = (profile: Profile) => {
-    setLikes([...likes, profile]);
-    // In a real app, check for mutual match and create connection
+  const handleLogout = () => {
+    TokenManager.removeToken();
+    setUserProfile(null);
+    setHasCompletedOnboarding(false);
+    setCurrentView('feed');
+    setLikes([]);
+    setPasses([]);
+    setSuperLikes([]);
+    setMatchesCount(0);
   };
 
-  const handlePass = (profile: Profile) => {
-    setPasses([...passes, profile]);
+  const handleLike = (profile: any) => {
+    setLikes((prev) => [...prev, profile]);
+    fetchMatchesCount();
   };
 
-  const handleSuperLike = (profile: Profile) => {
-    setSuperLikes([...superLikes, profile]);
-    // In a real app, notify the other user
+  const handlePass = (profile: any) => {
+    setPasses((prev) => [...prev, profile]);
   };
 
-  // Show loading while checking session
+  const handleSuperLike = (profile: any) => {
+    setSuperLikes((prev) => [...prev, profile]);
+    fetchMatchesCount();
+  };
+
+  const handleUndo = (profile: any, action: 'like' | 'pass' | 'superlike') => {
+    if (action === 'like') setLikes((prev) => prev.filter((p) => p.id !== profile.id));
+    if (action === 'pass') setPasses((prev) => prev.filter((p) => p.id !== profile.id));
+    if (action === 'superlike') setSuperLikes((prev) => prev.filter((p) => p.id !== profile.id));
+    fetchMatchesCount();
+  };
+
+  const openEditProfile = () => {
+    if (!userProfile) return;
+    setEditName(userProfile.name || '');
+    setEditAge(String(userProfile.age || 25));
+    setEditBio(userProfile.bio || '');
+    setEditInterests((userProfile.interests || []).join(', '));
+    setSaveMessage('');
+    setActiveModal('edit');
+  };
+
+  const handleSaveProfile = async () => {
+    if (!userProfile) return;
+    setSavingProfile(true);
+    setSaveMessage('');
+    const parsedInterests = editInterests
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const parsedAge = parseInt(editAge, 10) || userProfile.age;
+
+    try {
+      const res = await api.users.updateProfile({
+        name: editName.trim() || userProfile.name,
+        age: parsedAge,
+        bio: editBio.trim(),
+        interests: parsedInterests,
+      });
+      if (res.success) {
+        setUserProfile({
+          ...userProfile,
+          name: editName.trim() || userProfile.name,
+          age: parsedAge,
+          bio: editBio.trim(),
+          bioText: editBio.trim(),
+          interests: parsedInterests,
+        });
+        setSaveMessage('Saved!');
+        setTimeout(() => setActiveModal(null), 500);
+      } else {
+        setSaveMessage(res.error || 'Could not save profile');
+      }
+    } catch {
+      setSaveMessage('Network error while saving');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const toggleSetting = (key: keyof UserSettings) => {
+    setSettings((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
   if (isLoading) {
     return (
       <div className="h-screen flex items-center justify-center bg-gradient-to-br from-pink-50 via-purple-50 to-blue-50">
@@ -84,7 +223,6 @@ export default function App() {
     );
   }
 
-  // Show onboarding if not completed
   if (!hasCompletedOnboarding || !userProfile) {
     return <Onboarding onComplete={handleOnboardingComplete} />;
   }
@@ -93,7 +231,7 @@ export default function App() {
     <div className="h-screen flex flex-col relative">
       {/* Version Badge */}
       <div className="absolute top-2 left-2 z-[100] bg-black/50 text-white text-[10px] px-2 py-1 rounded-full pointer-events-none">
-        v1.0.4
+        v1.1.0
       </div>
 
       {/* Upload Modal */}
@@ -101,18 +239,138 @@ export default function App() {
         <CreateGlimpseModal
           onClose={() => setShowUploadModal(false)}
           onSuccess={() => {
-            // Refresh feed or show success message
             setShowUploadModal(false);
+            setFeedRefreshKey((k) => k + 1);
+            setCurrentView('feed');
           }}
         />
+      )}
+
+      {/* Edit Profile / Privacy / Notifications Modals */}
+      {activeModal && (
+        <div className="fixed inset-0 z-[200] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-6 relative">
+            <button
+              onClick={() => setActiveModal(null)}
+              className="absolute top-4 right-4 p-2 rounded-full hover:bg-gray-100"
+            >
+              <X size={20} />
+            </button>
+
+            {activeModal === 'edit' && (
+              <div className="space-y-4">
+                <h2 className="text-xl font-bold text-gray-900">Edit Profile</h2>
+                <div>
+                  <label className="text-xs font-semibold text-gray-500 uppercase">Name</label>
+                  <input
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-500 uppercase">Age</label>
+                  <input
+                    type="number"
+                    min={18}
+                    max={120}
+                    value={editAge}
+                    onChange={(e) => setEditAge(e.target.value)}
+                    className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-500 uppercase">Bio</label>
+                  <textarea
+                    rows={3}
+                    value={editBio}
+                    onChange={(e) => setEditBio(e.target.value)}
+                    className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-500 uppercase">Interests (comma separated)</label>
+                  <input
+                    value={editInterests}
+                    onChange={(e) => setEditInterests(e.target.value)}
+                    placeholder="Photography, Music, Travel"
+                    className="w-full mt-1 px-4 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                  />
+                </div>
+                {saveMessage && (
+                  <p className="text-sm font-medium text-purple-600 flex items-center gap-1">
+                    {saveMessage === 'Saved!' && <Check size={16} />}
+                    {saveMessage}
+                  </p>
+                )}
+                <button
+                  onClick={handleSaveProfile}
+                  disabled={savingProfile}
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-pink-500 to-purple-600 text-white font-semibold disabled:opacity-60"
+                >
+                  {savingProfile ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            )}
+
+            {activeModal === 'privacy' && (
+              <div className="space-y-4">
+                <h2 className="text-xl font-bold text-gray-900">Privacy Settings</h2>
+                <label className="flex items-center justify-between p-3 rounded-xl bg-gray-50 cursor-pointer">
+                  <span className="text-gray-800">Private profile</span>
+                  <input
+                    type="checkbox"
+                    checked={settings.privateProfile}
+                    onChange={() => toggleSetting('privateProfile')}
+                    className="w-5 h-5 accent-purple-600"
+                  />
+                </label>
+                <label className="flex items-center justify-between p-3 rounded-xl bg-gray-50 cursor-pointer">
+                  <span className="text-gray-800">Show my age</span>
+                  <input
+                    type="checkbox"
+                    checked={settings.showAge}
+                    onChange={() => toggleSetting('showAge')}
+                    className="w-5 h-5 accent-purple-600"
+                  />
+                </label>
+              </div>
+            )}
+
+            {activeModal === 'notifications' && (
+              <div className="space-y-4">
+                <h2 className="text-xl font-bold text-gray-900">Notifications</h2>
+                <label className="flex items-center justify-between p-3 rounded-xl bg-gray-50 cursor-pointer">
+                  <span className="text-gray-800">New matches</span>
+                  <input
+                    type="checkbox"
+                    checked={settings.notifyMatches}
+                    onChange={() => toggleSetting('notifyMatches')}
+                    className="w-5 h-5 accent-purple-600"
+                  />
+                </label>
+                <label className="flex items-center justify-between p-3 rounded-xl bg-gray-50 cursor-pointer">
+                  <span className="text-gray-800">New messages</span>
+                  <input
+                    type="checkbox"
+                    checked={settings.notifyMessages}
+                    onChange={() => toggleSetting('notifyMessages')}
+                    className="w-5 h-5 accent-purple-600"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {/* Main Content */}
       <div className="flex-1 overflow-hidden">
         {currentView === 'feed' && (
           <Feed
+            key={feedRefreshKey}
             currentUserName={userProfile.name}
-            currentUserPhoto={userProfile.photos[0] || 'https://i.pravatar.cc/150?img=0'}
+            currentUserPhoto={userProfile.photos[0] || `https://i.pravatar.cc/150?u=${userProfile.id}`}
           />
         )}
         {currentView === 'discover' && (
@@ -120,10 +378,11 @@ export default function App() {
             onLike={handleLike}
             onPass={handlePass}
             onSuperLike={handleSuperLike}
+            onUndo={handleUndo}
           />
         )}
         {currentView === 'messages' && (
-          <Messages currentUserId="current" />
+          <Messages currentUserId={userProfile.id} />
         )}
         {currentView === 'profile' && (
           <div className="h-full bg-gradient-to-br from-pink-50 via-purple-50 to-blue-50 overflow-y-auto">
@@ -132,15 +391,15 @@ export default function App() {
               <div className="bg-white rounded-3xl p-6 shadow-lg">
                 <div className="flex items-start gap-4 mb-6">
                   <img
-                    src={userProfile.photos[0] || 'https://i.pravatar.cc/150?img=0'}
+                    src={userProfile.photos[0] || `https://i.pravatar.cc/150?u=${userProfile.id}`}
                     alt={userProfile.name}
                     className="w-24 h-24 rounded-2xl object-cover"
                   />
                   <div className="flex-1">
                     <h1 className="text-3xl font-bold bg-gradient-to-r from-pink-600 to-purple-600 bg-clip-text text-transparent mb-1">
-                      {userProfile.name}, {userProfile.age}
+                      {userProfile.name}{settings.showAge ? `, ${userProfile.age}` : ''}
                     </h1>
-                    <p className="text-gray-600">{userProfile.bio}</p>
+                    <p className="text-gray-600">{userProfile.bio || 'No bio yet — tap Edit Profile to add one.'}</p>
                   </div>
                 </div>
 
@@ -150,14 +409,16 @@ export default function App() {
                     Interests
                   </h2>
                   <div className="flex flex-wrap gap-2">
-                    {userProfile.interests.map((interest) => (
+                    {userProfile.interests.length > 0 ? userProfile.interests.map((interest) => (
                       <span
                         key={interest}
                         className="px-4 py-2 rounded-full bg-gradient-to-r from-pink-100 to-purple-100 text-purple-700"
                       >
                         {interest}
                       </span>
-                    ))}
+                    )) : (
+                      <span className="text-sm text-gray-400">No interests added yet.</span>
+                    )}
                   </div>
                 </div>
 
@@ -166,20 +427,24 @@ export default function App() {
                   <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mb-3">
                     Photos
                   </h2>
-                  <div className="grid grid-cols-3 gap-3">
-                    {userProfile.photos.map((photo, i) => (
-                      <img
-                        key={i}
-                        src={photo}
-                        alt={`Photo ${i + 1}`}
-                        className="aspect-square rounded-2xl object-cover"
-                      />
-                    ))}
-                  </div>
+                  {userProfile.photos.length > 0 ? (
+                    <div className="grid grid-cols-3 gap-3">
+                      {userProfile.photos.map((photo, i) => (
+                        <img
+                          key={i}
+                          src={photo}
+                          alt={`Photo ${i + 1}`}
+                          className="aspect-square rounded-2xl object-cover"
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-gray-400">No photos uploaded yet.</p>
+                  )}
                 </div>
               </div>
 
-              {/* Stats */}
+              {/* Stats (live data, no hardcoded dummy counts) */}
               <div className="grid grid-cols-3 gap-4">
                 <div className="bg-white rounded-2xl p-4 text-center shadow-lg">
                   <div className="text-3xl font-bold bg-gradient-to-r from-pink-600 to-purple-600 bg-clip-text text-transparent">
@@ -195,25 +460,37 @@ export default function App() {
                 </div>
                 <div className="bg-white rounded-2xl p-4 text-center shadow-lg">
                   <div className="text-3xl font-bold bg-gradient-to-r from-purple-600 to-pink-600 bg-clip-text text-transparent">
-                    4
+                    {matchesCount}
                   </div>
                   <div className="text-sm text-gray-600 mt-1">Matches</div>
                 </div>
               </div>
 
-              {/* Settings */}
+              {/* Settings (all buttons wired) */}
               <div className="bg-white rounded-2xl p-6 shadow-lg space-y-4">
                 <h2 className="text-lg font-bold text-gray-900">Settings</h2>
-                <button className="w-full py-3 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 text-left transition-colors">
+                <button
+                  onClick={openEditProfile}
+                  className="w-full py-3 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 text-left transition-colors"
+                >
                   Edit Profile
                 </button>
-                <button className="w-full py-3 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 text-left transition-colors">
+                <button
+                  onClick={() => setActiveModal('privacy')}
+                  className="w-full py-3 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 text-left transition-colors"
+                >
                   Privacy Settings
                 </button>
-                <button className="w-full py-3 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 text-left transition-colors">
+                <button
+                  onClick={() => setActiveModal('notifications')}
+                  className="w-full py-3 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 text-left transition-colors"
+                >
                   Notifications
                 </button>
-                <button className="w-full py-3 px-4 rounded-xl bg-red-100 hover:bg-red-200 text-red-700 text-left transition-colors">
+                <button
+                  onClick={handleLogout}
+                  className="w-full py-3 px-4 rounded-xl bg-red-100 hover:bg-red-200 text-red-700 font-medium text-left transition-colors"
+                >
                   Logout
                 </button>
               </div>
@@ -227,8 +504,7 @@ export default function App() {
         <div className="flex items-center justify-around h-16 max-w-2xl mx-auto px-4 relative">
           <button
             onClick={() => setCurrentView('feed')}
-            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors ${currentView === 'feed' ? 'text-purple-600' : 'text-gray-400'
-              }`}
+            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors ${currentView === 'feed' ? 'text-purple-600' : 'text-gray-400'}`}
           >
             <Home size={24} fill={currentView === 'feed' ? 'currentColor' : 'none'} />
             <span className="text-xs font-medium">Feed</span>
@@ -236,8 +512,7 @@ export default function App() {
 
           <button
             onClick={() => setCurrentView('discover')}
-            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors ${currentView === 'discover' ? 'text-purple-600' : 'text-gray-400'
-              }`}
+            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors ${currentView === 'discover' ? 'text-purple-600' : 'text-gray-400'}`}
           >
             <Compass size={24} fill={currentView === 'discover' ? 'currentColor' : 'none'} />
             <span className="text-xs font-medium">Discover</span>
@@ -255,19 +530,18 @@ export default function App() {
 
           <button
             onClick={() => setCurrentView('messages')}
-            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors relative ${currentView === 'messages' ? 'text-purple-600' : 'text-gray-400'
-              }`}
+            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors relative ${currentView === 'messages' ? 'text-purple-600' : 'text-gray-400'}`}
           >
             <MessageCircle size={24} fill={currentView === 'messages' ? 'currentColor' : 'none'} />
             <span className="text-xs font-medium">Messages</span>
-            {/* Notification badge */}
-            <div className="absolute top-1 right-1 w-2 h-2 bg-pink-500 rounded-full" />
+            {matchesCount > 0 && (
+              <div className="absolute top-1 right-1 w-2 h-2 bg-pink-500 rounded-full" />
+            )}
           </button>
 
           <button
             onClick={() => setCurrentView('profile')}
-            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors ${currentView === 'profile' ? 'text-purple-600' : 'text-gray-400'
-              }`}
+            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors ${currentView === 'profile' ? 'text-purple-600' : 'text-gray-400'}`}
           >
             <User size={24} fill={currentView === 'profile' ? 'currentColor' : 'none'} />
             <span className="text-xs font-medium">Profile</span>

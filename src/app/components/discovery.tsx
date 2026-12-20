@@ -1,15 +1,25 @@
-import { useState, useEffect } from 'react';
-import { Heart, X, Star, Info, Loader } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { Heart, X, Star, Info, Loader, RotateCcw } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import api, { UserProfile } from '../../services/api';
+import { UndoStack } from '../../utils/undoStack';
+
+type SwipeAction = 'like' | 'pass' | 'superlike';
+
+interface UndoEntry {
+  profile: UserProfile;
+  action: SwipeAction;
+  index: number;
+}
 
 interface DiscoveryProps {
   onLike: (profile: UserProfile) => void;
   onPass: (profile: UserProfile) => void;
   onSuperLike: (profile: UserProfile) => void;
+  onUndo?: (profile: UserProfile, action: SwipeAction) => void;
 }
 
-export function Discovery({ onLike, onPass, onSuperLike }: DiscoveryProps) {
+export function Discovery({ onLike, onPass, onSuperLike, onUndo }: DiscoveryProps) {
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [currentPhotoIndex, setCurrentPhotoIndex] = useState(0);
@@ -17,6 +27,8 @@ export function Discovery({ onLike, onPass, onSuperLike }: DiscoveryProps) {
   const [direction, setDirection] = useState<'left' | 'right' | null>(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
+  const [undoCount, setUndoCount] = useState(0);
+  const undoStackRef = useRef(new UndoStack<UndoEntry>(50));
 
   useEffect(() => {
     loadDiscoveryFeed();
@@ -28,6 +40,10 @@ export function Discovery({ onLike, onPass, onSuperLike }: DiscoveryProps) {
       const response = await api.discovery.getFeed();
       if (response.success && response.data) {
         setProfiles(response.data.data || []);
+        setCurrentIndex(0);
+        setCurrentPhotoIndex(0);
+        undoStackRef.current.clear();
+        setUndoCount(0);
       }
     } catch (error) {
       console.error('Failed to load discovery feed:', error);
@@ -36,7 +52,7 @@ export function Discovery({ onLike, onPass, onSuperLike }: DiscoveryProps) {
     }
   };
 
-  const handleSwipe = async (action: 'like' | 'pass' | 'superlike') => {
+  const handleSwipe = async (action: SwipeAction) => {
     const currentProfile = profiles[currentIndex];
     if (!currentProfile || actionLoading) return;
 
@@ -57,6 +73,10 @@ export function Discovery({ onLike, onPass, onSuperLike }: DiscoveryProps) {
         onSuperLike(currentProfile);
       }
 
+      // Push action onto Undo Stack so it can be reverted
+      undoStackRef.current.push({ profile: currentProfile, action, index: currentIndex });
+      setUndoCount(undoStackRef.current.size);
+
       setTimeout(() => {
         setCurrentIndex(prev => prev + 1);
         setCurrentPhotoIndex(0);
@@ -65,6 +85,27 @@ export function Discovery({ onLike, onPass, onSuperLike }: DiscoveryProps) {
       }, 300);
     } catch (error) {
       console.error('Error processing swipe:', error);
+      setActionLoading(false);
+    }
+  };
+
+  const handleUndo = async () => {
+    if (actionLoading || undoStackRef.current.isEmpty) return;
+    const last = undoStackRef.current.pop();
+    if (!last) return;
+
+    setActionLoading(true);
+    setUndoCount(undoStackRef.current.size);
+    try {
+      await api.matches.unlike(last.profile.id);
+      setCurrentIndex(last.index);
+      setCurrentPhotoIndex(0);
+      setShowInfo(false);
+      setDirection(null);
+      if (onUndo) onUndo(last.profile, last.action);
+    } catch (error) {
+      console.error('Undo failed:', error);
+    } finally {
       setActionLoading(false);
     }
   };
@@ -85,18 +126,31 @@ export function Discovery({ onLike, onPass, onSuperLike }: DiscoveryProps) {
         <div className="text-6xl mb-4">👋</div>
         <h2 className="text-2xl font-bold text-gray-800 mb-2">No more profiles</h2>
         <p className="text-gray-600 mb-6">Check back later for more people!</p>
-        <button
-          onClick={loadDiscoveryFeed}
-          className="px-6 py-3 bg-gradient-to-r from-pink-500 to-purple-500 text-white rounded-full font-medium"
-        >
-          Refresh
-        </button>
+        <div className="flex gap-3">
+          {undoCount > 0 && (
+            <button
+              onClick={handleUndo}
+              disabled={actionLoading}
+              className="px-6 py-3 bg-white text-purple-600 border border-purple-200 rounded-full font-medium flex items-center gap-2 shadow"
+            >
+              <RotateCcw size={18} />
+              Undo ({undoCount})
+            </button>
+          )}
+          <button
+            onClick={loadDiscoveryFeed}
+            className="px-6 py-3 bg-gradient-to-r from-pink-500 to-purple-500 text-white rounded-full font-medium"
+          >
+            Refresh
+          </button>
+        </div>
       </div>
     );
   }
 
   const profilePhotos = (currentProfile as any).photos || [];
-  const currentPhoto = profilePhotos[currentPhotoIndex]?.url || `https://i.pravatar.cc/400/600?u=${currentProfile.id}`;
+  const rawPhoto = profilePhotos[currentPhotoIndex];
+  const currentPhoto = (typeof rawPhoto === 'string' ? rawPhoto : rawPhoto?.url) || `https://i.pravatar.cc/400/600?u=${currentProfile.id}`;
 
   return (
     <div className="h-full flex flex-col bg-gradient-to-br from-pink-50 via-purple-50 to-blue-50">
@@ -194,6 +248,22 @@ export function Discovery({ onLike, onPass, onSuperLike }: DiscoveryProps) {
 
       <div className="p-6">
         <div className="flex items-center justify-center gap-4">
+          <button
+            onClick={handleUndo}
+            disabled={actionLoading || undoCount === 0}
+            title={undoCount > 0 ? `Undo last swipe (${undoCount} in stack)` : 'Nothing to undo'}
+            className={`relative w-12 h-12 rounded-full bg-white shadow-lg flex items-center justify-center transition-transform ${
+              undoCount > 0 ? 'hover:scale-110 text-amber-500' : 'opacity-40 text-gray-400 cursor-not-allowed'
+            }`}
+          >
+            <RotateCcw size={22} />
+            {undoCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center">
+                {undoCount}
+              </span>
+            )}
+          </button>
+
           <button
             onClick={() => handleSwipe('pass')}
             disabled={actionLoading}
