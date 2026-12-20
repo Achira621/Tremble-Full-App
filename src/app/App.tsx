@@ -544,7 +544,7 @@ export default function App() {
         {currentView === 'messages' && <Messages currentUserId={userProfile.id} />}
         {currentView === 'frontpage' && (
           <div className="h-full bg-[#FBF6EE] overflow-y-auto">
-            <div className="max-w-2xl mx-auto p-4 sm:p-6 pb-24 space-y-6">
+            <div className="max-w-2xl mx-auto p-4 sm:p-6 pb-28 space-y-6">
               {/* FRONTPAGE CARD (your cover, bio, interests & photos) */}
               <div className="bg-[#FFFDF8] border border-amber-200/90 rounded-3xl p-6 shadow-md relative overflow-hidden">
                 <div className="absolute left-0 top-0 bottom-0 w-2 bg-gradient-to-b from-amber-500 via-orange-400 to-rose-400" />
@@ -779,61 +779,59 @@ export default function App() {
         )}
       </div>
 
-      {/* Bottom Navigation */}
-      <nav className="shrink-0 relative z-50 bg-[#FFFDF8] border-t border-amber-200/80 safe-bottom">
-        <div className="flex items-center justify-around h-16 max-w-2xl mx-auto px-4 relative">
+      {/* Floating Pill Bottom Navigation (always visible on every screen) */}
+      <nav className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[120] w-[calc(100%-24px)] max-w-md bg-[#FFFDF8]/95 backdrop-blur-xl border border-amber-200/90 rounded-full shadow-[0_10px_32px_rgba(90,55,20,0.18)] px-3 py-1.5">
+        <div className="flex items-center justify-around h-14 relative">
           <button
             onClick={() => setCurrentView('feed')}
-            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors ${
-              currentView === 'feed' ? 'text-amber-700' : 'text-stone-400'
+            className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1.5 rounded-full transition-colors ${
+              currentView === 'feed' ? 'text-amber-700 bg-amber-100/70' : 'text-stone-500 hover:text-stone-800'
             }`}
           >
-            <Home size={23} fill={currentView === 'feed' ? 'currentColor' : 'none'} />
-            <span className="text-[11px] font-medium">Pages</span>
+            <Home size={20} fill={currentView === 'feed' ? 'currentColor' : 'none'} />
+            <span className="text-[10px] font-semibold">Pages</span>
           </button>
 
           <button
             onClick={() => setCurrentView('discover')}
-            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors ${
-              currentView === 'discover' ? 'text-amber-700' : 'text-stone-400'
+            className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1.5 rounded-full transition-colors ${
+              currentView === 'discover' ? 'text-amber-700 bg-amber-100/70' : 'text-stone-500 hover:text-stone-800'
             }`}
           >
-            <Compass size={23} fill={currentView === 'discover' ? 'currentColor' : 'none'} />
-            <span className="text-[11px] font-medium">Discover</span>
+            <Compass size={20} fill={currentView === 'discover' ? 'currentColor' : 'none'} />
+            <span className="text-[10px] font-semibold">Discover</span>
           </button>
 
           {/* Write New Page Button */}
-          <div className="relative -top-5">
-            <button
-              onClick={() => setShowUploadModal(true)}
-              className="w-14 h-14 bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 rounded-full flex items-center justify-center text-white shadow-lg shadow-amber-500/40 hover:scale-105 transition-transform"
-              title="Write a new page"
-            >
-              <PlusCircle size={28} />
-            </button>
-          </div>
+          <button
+            onClick={() => setShowUploadModal(true)}
+            className="w-12 h-12 -mt-4 bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 rounded-full flex items-center justify-center text-white shadow-lg shadow-amber-500/40 ring-4 ring-[#FFFDF8] hover:scale-105 transition-transform flex-shrink-0"
+            title="Write a new page"
+          >
+            <PlusCircle size={25} />
+          </button>
 
           <button
             onClick={() => setCurrentView('messages')}
-            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors relative ${
-              currentView === 'messages' ? 'text-amber-700' : 'text-stone-400'
+            className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1.5 rounded-full transition-colors relative ${
+              currentView === 'messages' ? 'text-amber-700 bg-amber-100/70' : 'text-stone-500 hover:text-stone-800'
             }`}
           >
-            <MessageCircle size={23} fill={currentView === 'messages' ? 'currentColor' : 'none'} />
-            <span className="text-[11px] font-medium">Messages</span>
+            <MessageCircle size={20} fill={currentView === 'messages' ? 'currentColor' : 'none'} />
+            <span className="text-[10px] font-semibold">Messages</span>
             {matchesCount > 0 && (
-              <div className="absolute top-1 right-1 w-2 h-2 bg-rose-500 rounded-full" />
+              <div className="absolute top-1 right-2 w-2 h-2 bg-rose-500 rounded-full" />
             )}
           </button>
 
           <button
             onClick={() => setCurrentView('frontpage')}
-            className={`flex flex-col items-center justify-center gap-1 p-2 transition-colors ${
-              currentView === 'frontpage' ? 'text-amber-700' : 'text-stone-400'
+            className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1.5 rounded-full transition-colors ${
+              currentView === 'frontpage' ? 'text-amber-700 bg-amber-100/70' : 'text-stone-500 hover:text-stone-800'
             }`}
           >
-            <BookOpen size={23} fill={currentView === 'frontpage' ? 'currentColor' : 'none'} />
-            <span className="text-[11px] font-medium">Frontpage</span>
+            <BookOpen size={20} fill={currentView === 'frontpage' ? 'currentColor' : 'none'} />
+            <span className="text-[10px] font-semibold">Frontpage</span>
           </button>
         </div>
       </nav>

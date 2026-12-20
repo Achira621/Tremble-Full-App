@@ -299,7 +299,7 @@ export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps)
       )}
 
       {/* Tactile Book Pages Stack */}
-      <div className="max-w-2xl mx-auto px-3 sm:px-4 py-5 pb-24 space-y-6">
+      <div className="max-w-2xl mx-auto px-3 sm:px-4 py-5 pb-28 space-y-6">
         <AnimatePresence>
           {posts.map((post) => {
             const imgs =
