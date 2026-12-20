@@ -1,4 +1,5 @@
 import express, { Application, Request, Response } from 'express';
+import path from 'path';
 import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
@@ -19,20 +20,22 @@ import engagementRoutes from './routes/engagement.routes';
 import { errorHandler } from './middleware/error.middleware';
 import { apiLimiter } from './middleware/ratelimit.middleware';
 import { logger } from './utils/logger';
-import { insforge } from './config/database'; // NEW db client
+import { insforge, isLocalDb } from './config/database'; // NEW db client
 
 const app: Application = express();
 
 // Trust proxy for Vercel / serverless deployments
 app.set('trust proxy', 1);
 
-// Security middleware
-app.use(helmet()); // Set security headers
+// Security middleware (allow cross-origin images/uploads between :5173 and :3000)
+app.use(helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+})); // Set security headers
 app.use(hpp()); // Prevent HTTP parameter pollution
 
-// CORS
+// CORS (reflect origin so credentialed requests from Vercel web app work with local tunnel)
 const corsOptions = {
-    origin: process.env.CORS_ORIGIN?.split(',') || '*',
+    origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true,
     credentials: true,
 };
 app.use(cors(corsOptions));
@@ -57,6 +60,17 @@ if (process.env.NODE_ENV === 'development') {
 
 // Serve static files (uploads)
 app.use('/uploads', express.static('uploads'));
+// Serve legacy local uploads
+app.use('/local-uploads', express.static(path.resolve(__dirname, '../../local-server/data/uploads')));
+
+// Meta/Haystack-inspired content-addressed media delivery (local mode)
+if (isLocalDb && typeof insforge.serveMedia === 'function') {
+    app.get('/media/:hash/:variant', insforge.serveMedia);
+    app.get('/media/:hash', insforge.serveMedia);
+    app.get('/api/media/stats', (_req: Request, res: Response) => {
+        res.status(200).json({ success: true, data: insforge.getMediaStats() });
+    });
+}
 
 // Debug middleware - log every request
 app.use((req: Request, _res: Response, next) => {
@@ -116,8 +130,8 @@ app.get('/api/db-status', async (_req: Request, res: Response) => {
         res.json({
             success: true,
             dbState: 'connected',
-            host: 'insforge-postgresql',
-            db: 'public',
+            host: isLocalDb ? 'local-sqlite' : 'insforge-postgresql',
+            db: isLocalDb ? insforge.dbPath : 'public',
         });
     } catch (err: any) {
         res.json({ success: false, dbState: 'disconnected', error: err.message });

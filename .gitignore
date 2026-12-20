@@ -44,6 +44,10 @@ Thumbs.db
 # Vercel
 .vercel
 
+# Local PC-hosted database, uploads & tunnel binary
+local-server/data/
+local-server/bin/
+
 # InsForge & AI agent skills
 .insforge
 .agent

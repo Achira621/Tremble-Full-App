@@ -1,0 +1,6 @@
+{
+  "name": "tremble-local-server",
+  "private": true,
+  "type": "commonjs",
+  "description": "Self-contained local SQLite database and file storage for Tremble"
+}

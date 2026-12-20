@@ -1,6 +1,27 @@
 // API Configuration
 // Use relative URL - for Vercel production use '/api', for local dev use 'http://localhost:3000'
+const API_OVERRIDE_KEY = 'tremble_api_url';
+
 const getApiUrl = () => {
+  // Allow dynamic backend connection on the web via ?api=https://... (e.g. Cloudflare Tunnel to PC)
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    const paramApi = params.get('api');
+    if (paramApi) {
+      if (paramApi === 'reset' || paramApi === 'clear') {
+        localStorage.removeItem(API_OVERRIDE_KEY);
+      } else {
+        const cleaned = paramApi.replace(/\/+$/, '');
+        localStorage.setItem(API_OVERRIDE_KEY, cleaned);
+        return cleaned;
+      }
+    }
+    const storedApi = localStorage.getItem(API_OVERRIDE_KEY);
+    if (storedApi) {
+      return storedApi.replace(/\/+$/, '');
+    }
+  }
+
   const envUrl = import.meta.env.VITE_API_URL;
   
   // If running in production browser (not on localhost) but envUrl is set to localhost, force relative URL ('')

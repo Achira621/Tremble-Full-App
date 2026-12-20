@@ -1,11 +1,11 @@
 import dotenv from 'dotenv';
+// Load environment variables BEFORE importing database/app
+dotenv.config();
+
 import app from './app';
 import connectDB from './config/database';
 import { logger } from './utils/logger';
 import { socketManager } from './socket/socketManager';
-
-// Load environment variables
-dotenv.config();
 
 const PORT = process.env.PORT || 3000;
 
