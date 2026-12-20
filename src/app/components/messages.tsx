@@ -1,344 +1,356 @@
-import { useState, useEffect, useRef } from 'react';
-import { Send, ArrowLeft, Heart, Loader } from 'lucide-react';
-import { motion } from 'motion/react';
-import api, { UserProfile, Message } from '../../services/api';
-import socketService from '../../services/socket';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { Send, ArrowLeft, Loader, MessageCircle } from 'lucide-react';
+import api, { Message } from '../../services/api';
 
-interface Match {
+interface ChatUser {
   id: string;
-  user: UserProfile;
-  matchedAt: string;
+  username?: string;
+  name?: string;
+  fullName?: string;
+  profile_photo?: string | null;
+  photos?: any[];
+  age?: number;
+}
+
+interface ChatItem {
+  user: ChatUser;
   lastMessage?: Message;
   unread: number;
-  online?: boolean;
 }
 
 interface MessagesProps {
   currentUserId: string;
 }
 
+function getUserAvatar(user: ChatUser): string {
+  if (user.profile_photo) return user.profile_photo;
+  const first = Array.isArray(user.photos) ? user.photos[0] : null;
+  if (typeof first === 'string' && first) return first;
+  if (first && typeof first === 'object' && first.url) return first.url;
+  return `https://i.pravatar.cc/150?u=${user.id}`;
+}
+
+function getDisplayName(user: ChatUser): string {
+  return user.name || user.fullName || user.username || 'User';
+}
+
+function formatTime(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
 export function Messages({ currentUserId }: MessagesProps) {
-  const [matches, setMatches] = useState<Match[]>([]);
-  const [selectedMatch, setSelectedMatch] = useState<string | null>(null);
+  const [conversations, setConversations] = useState<ChatItem[]>([]);
+  const [people, setPeople] = useState<ChatUser[]>([]);
+  const [selectedUser, setSelectedUser] = useState<ChatUser | null>(null);
+  const [thread, setThread] = useState<Message[]>([]);
   const [messageText, setMessageText] = useState('');
-  const [messages, setMessages] = useState<Record<string, Message[]>>({});
   const [loading, setLoading] = useState(true);
+  const [loadingThread, setLoadingThread] = useState(false);
   const [sending, setSending] = useState(false);
-  const [typingUsers, setTypingUsers] = useState<Record<string, boolean>>({});
+  const [sendError, setSendError] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    loadMatches();
-    socketService.connect();
-    
-    socketService.on('newMessage', handleNewMessage);
-    socketService.on('userTyping', handleUserTyping);
-    socketService.on('userOnline', handleUserOnline);
-    socketService.on('userOffline', handleUserOffline);
-
-    return () => {
-      socketService.off('newMessage', handleNewMessage);
-      socketService.off('userTyping', handleUserTyping);
-      socketService.off('userOnline', handleUserOnline);
-      socketService.off('userOffline', handleUserOffline);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (selectedMatch) {
-      loadMessages(selectedMatch);
-      socketService.joinConversation(selectedMatch);
-    }
-  }, [selectedMatch]);
-
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, selectedMatch]);
-
-  const loadMatches = async () => {
+  const loadSidebar = useCallback(async (silent = false) => {
     try {
-      const response = await api.matches.getMatches();
-      if (response.success && response.data) {
-        const formattedMatches: Match[] = response.data.map((m: any) => ({
-          id: m.matchId,
-          user: m.user,
-          matchedAt: m.matchedAt,
-          unread: 0,
-        }));
-        setMatches(formattedMatches);
+      if (!silent) setLoading(true);
+      const [convRes, peopleRes] = await Promise.all([
+        api.messages.getConversations(),
+        api.messages.getPeople(),
+      ]);
+
+      const convItems: ChatItem[] =
+        convRes.success && Array.isArray(convRes.data)
+          ? convRes.data.map((c: any) => ({
+              user: c.otherUser,
+              lastMessage: c.lastMessage,
+              unread: c.unreadCount || 0,
+            }))
+          : [];
+      setConversations(convItems);
+
+      if (peopleRes.success && Array.isArray(peopleRes.data)) {
+        setPeople(peopleRes.data as any);
       }
     } catch (error) {
-      console.error('Failed to load matches:', error);
+      console.error('Failed to load chats:', error);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, []);
 
-  const loadMessages = async (matchId: string) => {
+  const loadThread = useCallback(async (otherUserId: string, silent = false) => {
     try {
-      const match = matches.find(m => m.id === matchId);
-      if (!match) return;
-      
-      const userId = typeof match.user === 'string' ? match.user : match.user.id;
-      const response = await api.messages.getMessages(userId);
-      if (response.success && response.data) {
-        setMessages(prev => ({
-          ...prev,
-          [matchId]: response.data as Message[]
-        }));
+      if (!silent) setLoadingThread(true);
+      const res = await api.messages.getMessages(otherUserId);
+      if (res.success && Array.isArray(res.data)) {
+        setThread(res.data);
       }
     } catch (error) {
       console.error('Failed to load messages:', error);
+    } finally {
+      if (!silent) setLoadingThread(false);
     }
-  };
+  }, []);
 
-  const handleNewMessage = (message: any) => {
-    if (!selectedMatch) return;
-    setMessages(prev => ({
-      ...prev,
-      [selectedMatch]: [...(prev[selectedMatch] || []), message]
-    }));
-  };
+  // Initial load + periodic refresh for live conversations list
+  useEffect(() => {
+    loadSidebar();
+    const timer = setInterval(() => loadSidebar(true), 8000);
+    return () => clearInterval(timer);
+  }, [loadSidebar]);
 
-  const handleUserTyping = (data: { userId: string; isTyping: boolean }) => {
-    setTypingUsers(prev => ({
-      ...prev,
-      [data.userId]: data.isTyping
-    }));
-  };
+  // Load selected thread + poll every 3s for real-time delivery on Vercel serverless
+  useEffect(() => {
+    if (!selectedUser) return;
+    loadThread(selectedUser.id);
+    const timer = setInterval(() => loadThread(selectedUser.id, true), 3000);
+    return () => clearInterval(timer);
+  }, [selectedUser, loadThread]);
 
-  const handleUserOnline = (data: { userId: string }) => {
-    setMatches(prev => prev.map(m => 
-      m.user.id === data.userId ? { ...m, online: true } : m
-    ));
-  };
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [thread, selectedUser]);
 
-  const handleUserOffline = (data: { userId: string }) => {
-    setMatches(prev => prev.map(m => 
-      m.user.id === data.userId ? { ...m, online: false } : m
-    ));
+  const handleSelectUser = (user: ChatUser) => {
+    setSelectedUser(user);
+    setSendError('');
+    setConversations((prev) =>
+      prev.map((c) => (c.user.id === user.id ? { ...c, unread: 0 } : c))
+    );
   };
 
   const handleSendMessage = async () => {
-    if (!messageText.trim() || !selectedMatch) return;
+    const trimmed = messageText.trim();
+    if (!trimmed || !selectedUser || sending) return;
 
-    const match = matches.find(m => m.id === selectedMatch);
-    if (!match) return;
-
-    const receiverId = typeof match.user === 'string' ? match.user : match.user.id;
-    
     setSending(true);
+    setSendError('');
+
     try {
-      const optimisticMessage: Message = {
-        id: Date.now().toString(),
-        senderId: currentUserId,
-        receiverId,
-        content: messageText,
-        createdAt: new Date().toISOString(),
-        isRead: false,
-      };
-
-      setMessages(prev => ({
-        ...prev,
-        [selectedMatch]: [...(prev[selectedMatch] || []), optimisticMessage]
-      }));
-
-      socketService.sendMessage(selectedMatch, receiverId, messageText);
-      setMessageText('');
-    } catch (error) {
-      console.error('Failed to send message:', error);
+      const res = await api.messages.send(selectedUser.id, trimmed);
+      if (res.success && res.data) {
+        setThread((prev) => [...prev, res.data as Message]);
+        setMessageText('');
+        loadSidebar(true);
+      } else {
+        setSendError(res.error || 'Could not send message');
+      }
+    } catch (error: any) {
+      setSendError(error?.message || 'Network error');
     } finally {
       setSending(false);
     }
   };
 
-  const handleTyping = (isTyping: boolean) => {
-    if (selectedMatch) {
-      socketService.sendTyping(selectedMatch, isTyping);
-    }
-  };
-
-  const currentMatch = matches.find(m => m.id === selectedMatch);
-  const currentMessages = selectedMatch ? messages[selectedMatch] || [] : [];
-
   if (loading) {
     return (
-      <div className="h-full flex items-center justify-center">
+      <div className="h-full flex items-center justify-center bg-gradient-to-br from-pink-50 via-purple-50 to-blue-50">
         <Loader className="animate-spin text-purple-600" size={32} />
       </div>
     );
   }
 
+  const activeIds = new Set(conversations.map((c) => c.user.id));
+  const otherPeople = people.filter((p) => !activeIds.has(p.id));
+
   return (
     <div className="h-full flex bg-white">
-      <div className={`${selectedMatch ? 'hidden md:block' : 'block'} w-full md:w-96 border-r border-gray-200 flex flex-col`}>
+      {/* Left Sidebar: Active Conversations + People */}
+      <div className={`${selectedUser ? 'hidden md:flex' : 'flex'} w-full md:w-96 border-r border-gray-200 flex-col`}>
         <div className="p-4 border-b border-gray-200">
           <h1 className="text-2xl font-bold bg-gradient-to-r from-pink-600 to-purple-600 bg-clip-text text-transparent">
             Messages
           </h1>
         </div>
 
-        {matches.filter(m => m.unread > 0).length > 0 && (
-          <div className="p-4 border-b border-gray-200">
-            <h2 className="text-sm font-semibold text-gray-500 mb-3 uppercase tracking-wide">New Matches</h2>
-            <div className="flex gap-3 overflow-x-auto pb-2">
-              {matches.filter(m => m.unread > 0).map((match) => (
+        <div className="flex-1 overflow-y-auto">
+          {conversations.length > 0 && (
+            <div>
+              <div className="px-4 pt-3 pb-1 text-xs font-semibold text-gray-400 uppercase tracking-wide">
+                Chats
+              </div>
+              {conversations.map((conv) => (
                 <button
-                  key={match.id}
-                  onClick={() => setSelectedMatch(match.id)}
-                  className="flex-shrink-0 flex flex-col items-center gap-2"
+                  key={conv.user.id}
+                  onClick={() => handleSelectUser(conv.user)}
+                  className={`w-full p-4 flex items-center gap-3 hover:bg-gray-50 transition-colors border-b border-gray-100 text-left ${
+                    selectedUser?.id === conv.user.id ? 'bg-purple-50' : ''
+                  }`}
                 >
-                  <div className="relative">
-                    <div className="w-16 h-16 rounded-full bg-gradient-to-br from-pink-500 to-purple-500 p-0.5">
-                      <img
-                        src={(match.user as any).avatar || (match.user as any).photos?.[0]?.url || `https://i.pravatar.cc/150?u=${match.user.id}`}
-                        alt={(match.user as any).username || (match.user as any).name}
-                        className="w-full h-full rounded-full object-cover border-2 border-white"
-                      />
+                  <img
+                    src={getUserAvatar(conv.user)}
+                    alt={getDisplayName(conv.user)}
+                    className="w-12 h-12 rounded-full object-cover flex-shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-gray-900 truncate">
+                        {getDisplayName(conv.user)}
+                      </span>
+                      <span className="text-[11px] text-gray-400 flex-shrink-0">
+                        {formatTime(conv.lastMessage?.createdAt)}
+                      </span>
                     </div>
-                    {match.online && (
-                      <div className="absolute bottom-0 right-0 w-4 h-4 bg-green-500 rounded-full border-2 border-white" />
-                    )}
+                    <p className="text-sm text-gray-500 truncate">
+                      {conv.lastMessage?.senderId === currentUserId ? 'You: ' : ''}
+                      {conv.lastMessage?.content || ''}
+                    </p>
                   </div>
-                  <span className="text-xs text-gray-600 max-w-[64px] truncate">{(match.user as any).username || (match.user as any).name}</span>
+                  {conv.unread > 0 && (
+                    <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-pink-500 text-white text-xs font-bold flex items-center justify-center">
+                      {conv.unread}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
-          </div>
-        )}
+          )}
 
-        <div className="flex-1 overflow-y-auto">
-          {matches.length === 0 ? (
-            <div className="p-8 text-center text-gray-500">
-              <p>No matches yet</p>
-              <p className="text-sm mt-2">Start swiping to find your match!</p>
-            </div>
-          ) : (
-            matches.map((match) => (
-              <button
-                key={match.id}
-                onClick={() => setSelectedMatch(match.id)}
-                className={`w-full p-4 flex items-center gap-3 hover:bg-gray-50 transition-colors border-b border-gray-100 ${
-                  selectedMatch === match.id ? 'bg-purple-50' : ''
-                }`}
-              >
-                <div className="relative flex-shrink-0">
+          {otherPeople.length > 0 && (
+            <div>
+              <div className="px-4 pt-4 pb-1 text-xs font-semibold text-gray-400 uppercase tracking-wide">
+                People on Tremble
+              </div>
+              {otherPeople.map((person) => (
+                <button
+                  key={person.id}
+                  onClick={() => handleSelectUser(person)}
+                  className={`w-full p-4 flex items-center gap-3 hover:bg-gray-50 transition-colors border-b border-gray-100 text-left ${
+                    selectedUser?.id === person.id ? 'bg-purple-50' : ''
+                  }`}
+                >
                   <img
-                    src={(match.user as any).avatar || (match.user as any).photos?.[0]?.url || `https://i.pravatar.cc/150?u=${match.user.id}`}
-                    alt={(match.user as any).username || (match.user as any).name}
-                    className="w-14 h-14 rounded-full object-cover"
+                    src={getUserAvatar(person)}
+                    alt={getDisplayName(person)}
+                    className="w-12 h-12 rounded-full object-cover flex-shrink-0"
                   />
-                  {match.online && (
-                    <div className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-green-500 rounded-full border-2 border-white" />
-                  )}
-                </div>
-                <div className="flex-1 text-left">
-                  <div className="flex items-center justify-between mb-1">
-                    <h3 className="font-semibold text-gray-900">{(match.user as any).username || (match.user as any).name}</h3>
-                    <span className="text-xs text-gray-500">
-                      {match.lastMessage ? new Date(match.lastMessage.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
-                    </span>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-semibold text-gray-900 truncate">
+                      {getDisplayName(person)}
+                    </div>
+                    <div className="text-xs text-gray-500 truncate">
+                      @{person.username || 'user'} · Tap to say hi
+                    </div>
                   </div>
-                  <p className={`text-sm truncate ${match.unread > 0 ? 'text-gray-900 font-medium' : 'text-gray-600'}`}>
-                    {match.lastMessage?.content || 'Start a conversation!'}
-                  </p>
-                </div>
-                {match.unread > 0 && (
-                  <div className="w-2 h-2 rounded-full bg-purple-600 flex-shrink-0" />
-                )}
-              </button>
-            ))
+                </button>
+              ))}
+            </div>
+          )}
+
+          {conversations.length === 0 && otherPeople.length === 0 && (
+            <div className="p-8 text-center text-gray-500">
+              <MessageCircle className="mx-auto mb-3 text-gray-300" size={40} />
+              <p>No people available to message yet.</p>
+            </div>
           )}
         </div>
       </div>
 
-      {selectedMatch && currentMatch ? (
-        <div className="flex-1 flex flex-col">
-          <div className="p-4 border-b border-gray-200 flex items-center gap-3 bg-white">
-            <button
-              onClick={() => setSelectedMatch(null)}
-              className="md:hidden w-10 h-10 rounded-full hover:bg-gray-100 flex items-center justify-center"
-            >
-              <ArrowLeft size={20} />
-            </button>
-            <img
-              src={(currentMatch.user as any).avatar || (currentMatch.user as any).photos?.[0]?.url || `https://i.pravatar.cc/150?u=${currentMatch.user.id}`}
-              alt={(currentMatch.user as any).username || (currentMatch.user as any).name}
-              className="w-12 h-12 rounded-full object-cover"
-            />
-            <div className="flex-1">
-              <h2 className="font-semibold text-gray-900">{(currentMatch.user as any).username || (currentMatch.user as any).name}</h2>
-              <p className="text-sm text-gray-500">{currentMatch.online ? 'Active now' : 'Offline'}</p>
-            </div>
-            <button className="w-10 h-10 rounded-full hover:bg-gray-100 flex items-center justify-center">
-              <Heart size={20} className="text-pink-500" />
-            </button>
+      {/* Right Pane: Active Chat Thread */}
+      <div className={`${selectedUser ? 'flex' : 'hidden md:flex'} flex-1 flex-col bg-gray-50`}>
+        {!selectedUser ? (
+          <div className="flex-1 flex flex-col items-center justify-center text-gray-400 p-8 text-center">
+            <MessageCircle size={48} className="mb-3 opacity-40" />
+            <p className="text-lg font-medium text-gray-600">Select a conversation</p>
+            <p className="text-sm mt-1">Pick anyone from the list to send a real message.</p>
           </div>
-
-          <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-gradient-to-br from-pink-50/30 via-purple-50/30 to-blue-50/30">
-            {currentMessages.map((message) => (
-              <motion.div
-                key={message.id || message._id || Date.now()}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className={`flex ${message.senderId === currentUserId ? 'justify-end' : 'justify-start'}`}
-              >
-                <div
-                  className={`max-w-[70%] px-4 py-2 rounded-2xl ${
-                    message.senderId === currentUserId
-                      ? 'bg-gradient-to-r from-pink-500 to-purple-500 text-white'
-                      : 'bg-white text-gray-900 shadow-sm'
-                  }`}
-                >
-                  <p className="text-sm">{message.content}</p>
-                  <span className={`text-xs mt-1 block ${message.senderId === currentUserId ? 'text-white/70' : 'text-gray-500'}`}>
-                    {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </span>
-                </div>
-              </motion.div>
-            ))}
-            {typingUsers[currentMatch.user.id as string] && (
-              <div className="flex justify-start">
-                <div className="bg-gray-100 px-4 py-2 rounded-2xl">
-                  <span className="text-sm text-gray-500">typing...</span>
-                </div>
-              </div>
-            )}
-            <div ref={messagesEndRef} />
-          </div>
-
-          <div className="p-4 border-t border-gray-200 bg-white">
-            <div className="flex items-center gap-3">
-              <input
-                type="text"
-                value={messageText}
-                onChange={(e) => {
-                  setMessageText(e.target.value);
-                  handleTyping(e.target.value.length > 0);
-                }}
-                onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
-                placeholder="Type a message..."
-                className="flex-1 px-4 py-3 rounded-full bg-gray-100 focus:bg-gray-200 focus:outline-none transition-colors"
-              />
+        ) : (
+          <>
+            {/* Chat Header */}
+            <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-3">
               <button
-                onClick={handleSendMessage}
-                disabled={!messageText.trim() || sending}
-                className="w-12 h-12 rounded-full bg-gradient-to-r from-pink-500 to-purple-500 text-white flex items-center justify-center hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                onClick={() => setSelectedUser(null)}
+                className="md:hidden p-2 -ml-2 rounded-full hover:bg-gray-100"
               >
-                {sending ? <Loader className="animate-spin" size={20} /> : <Send size={20} />}
+                <ArrowLeft size={20} />
               </button>
+              <img
+                src={getUserAvatar(selectedUser)}
+                alt={getDisplayName(selectedUser)}
+                className="w-10 h-10 rounded-full object-cover"
+              />
+              <div>
+                <h2 className="font-semibold text-gray-900">{getDisplayName(selectedUser)}</h2>
+                <p className="text-xs text-gray-500">@{selectedUser.username || 'user'}</p>
+              </div>
             </div>
-          </div>
-        </div>
-      ) : (
-        <div className="hidden md:flex flex-1 items-center justify-center text-center p-8">
-          <div className="space-y-4">
-            <div className="text-6xl">💬</div>
-            <h2 className="text-2xl font-bold text-gray-800">Your Messages</h2>
-            <p className="text-gray-600 max-w-sm">Select a conversation to start chatting</p>
-          </div>
-        </div>
-      )}
+
+            {/* Messages Feed */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {loadingThread ? (
+                <div className="flex justify-center py-8">
+                  <Loader className="animate-spin text-purple-500" size={24} />
+                </div>
+              ) : thread.length === 0 ? (
+                <div className="text-center py-12 text-gray-400">
+                  <p>No messages yet with {getDisplayName(selectedUser)}.</p>
+                  <p className="text-sm mt-1">Say hello to start the conversation!</p>
+                </div>
+              ) : (
+                thread.map((msg) => {
+                  const isMine = msg.senderId === currentUserId;
+                  return (
+                    <div
+                      key={msg.id || msg._id}
+                      className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}
+                    >
+                      <div
+                        className={`max-w-[75%] px-4 py-2.5 rounded-2xl shadow-sm ${
+                          isMine
+                            ? 'bg-gradient-to-r from-pink-500 to-purple-600 text-white rounded-br-sm'
+                            : 'bg-white text-gray-900 border border-gray-100 rounded-bl-sm'
+                        }`}
+                      >
+                        <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>
+                        <p
+                          className={`text-[10px] mt-1 ${
+                            isMine ? 'text-white/75 text-right' : 'text-gray-400'
+                          }`}
+                        >
+                          {formatTime(msg.createdAt)}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+              <div ref={messagesEndRef} />
+            </div>
+
+            {/* Input Bar */}
+            <div className="bg-white border-t border-gray-200 p-3">
+              {sendError && (
+                <p className="text-xs text-red-500 mb-2 px-1">{sendError}</p>
+              )}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSendMessage();
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  type="text"
+                  value={messageText}
+                  onChange={(e) => setMessageText(e.target.value)}
+                  placeholder={`Message ${getDisplayName(selectedUser)}...`}
+                  className="flex-1 px-4 py-2.5 rounded-full bg-gray-100 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={!messageText.trim() || sending}
+                  className="w-10 h-10 rounded-full bg-gradient-to-r from-pink-500 to-purple-600 text-white flex items-center justify-center disabled:opacity-40 hover:scale-105 transition-transform"
+                >
+                  {sending ? <Loader className="animate-spin" size={18} /> : <Send size={18} />}
+                </button>
+              </form>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }

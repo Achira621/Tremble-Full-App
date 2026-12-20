@@ -399,6 +399,7 @@ class TrembleAPI {
 
     // Messages
     messages = {
+        getPeople: async (): Promise<ApiResponse<UserProfile[]>> => { return this.request('/api/messages/people'); },
         getConversations: async (): Promise<ApiResponse<Array<{
             conversation: Conversation;
             otherUser: UserProfile;
