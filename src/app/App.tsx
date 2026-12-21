@@ -52,7 +52,7 @@ function loadSettings(): UserSettings {
 export default function App() {
   const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
-  const [currentView, setCurrentView] = useState<View>('feed');
+  const [currentView, setCurrentView] = useState<View>('discover');
   const [likes, setLikes] = useState<any[]>([]);
   const [passes, setPasses] = useState<any[]>([]);
   const [superLikes, setSuperLikes] = useState<any[]>([]);
@@ -153,6 +153,39 @@ export default function App() {
     };
     checkSession();
   }, []);
+
+  // Intercept browser/device Back button so it always returns to Discover instead of exiting the app
+  useEffect(() => {
+    if (!hasCompletedOnboarding) return;
+    window.history.replaceState({ trembleView: 'discover' }, '', window.location.href);
+    window.history.pushState({ trembleView: currentView }, '', window.location.href);
+
+    const handlePopState = () => {
+      if (showUploadModal) {
+        setShowUploadModal(false);
+        window.history.pushState({ trembleView: currentView }, '', window.location.href);
+        return;
+      }
+      if (activeModal) {
+        setActiveModal(null);
+        window.history.pushState({ trembleView: currentView }, '', window.location.href);
+        return;
+      }
+      setCurrentView('discover');
+      window.history.pushState({ trembleView: 'discover' }, '', window.location.href);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [hasCompletedOnboarding, currentView, showUploadModal, activeModal]);
+
+  const navigateToView = (view: View) => {
+    if (view === currentView) return;
+    setCurrentView(view);
+    if (hasCompletedOnboarding) {
+      window.history.pushState({ trembleView: view }, '', window.location.href);
+    }
+  };
 
   const handleOnboardingComplete = (profile: UserProfile) => {
     setUserProfile(profile);
@@ -802,7 +835,7 @@ export default function App() {
       <nav className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[120] w-[calc(100%-28px)] max-w-[400px] bg-[#1A1918]/95 backdrop-blur-md border border-[#33312E] rounded-full shadow-[0_12px_32px_rgba(26,25,24,0.3)] px-2.5 py-1.5">
         <div className="flex items-center justify-around h-12 relative">
           <button
-            onClick={() => setCurrentView('feed')}
+            onClick={() => navigateToView('feed')}
             className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-full transition-colors ${
               currentView === 'feed' ? 'text-[#FAF8F4] bg-white/15' : 'text-[#A6A096] hover:text-[#FAF8F4]'
             }`}
@@ -812,7 +845,7 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => setCurrentView('discover')}
+            onClick={() => navigateToView('discover')}
             className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-full transition-colors ${
               currentView === 'discover' ? 'text-[#FAF8F4] bg-white/15' : 'text-[#A6A096] hover:text-[#FAF8F4]'
             }`}
@@ -830,7 +863,7 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => setCurrentView('messages')}
+            onClick={() => navigateToView('messages')}
             className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-full transition-colors relative ${
               currentView === 'messages' ? 'text-[#FAF8F4] bg-white/15' : 'text-[#A6A096] hover:text-[#FAF8F4]'
             }`}
@@ -843,7 +876,7 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => setCurrentView('frontpage')}
+            onClick={() => navigateToView('frontpage')}
             className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-full transition-colors ${
               currentView === 'frontpage' ? 'text-[#FAF8F4] bg-white/15' : 'text-[#A6A096] hover:text-[#FAF8F4]'
             }`}
