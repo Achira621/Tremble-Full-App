@@ -394,7 +394,7 @@ export default function App() {
     <div className="h-dvh h-screen flex flex-col relative overflow-hidden bg-[#FBF6EE]">
       {/* Version Badge */}
       <div className="absolute top-2 left-2 z-[100] bg-[#1A1918]/75 text-[#FAF8F4] text-[9px] uppercase tracking-[0.12em] px-2 py-0.5 pointer-events-none">
-        v3.1
+        v3.2
       </div>
 
       {/* Two-Part Glimpse Studio (Daily Collage Page + Special Moment) */}
@@ -794,7 +794,7 @@ export default function App() {
                 </div>
                 <div className="bg-[#FFFDF8] border border-amber-200/80 rounded-2xl p-4 text-center shadow-sm">
                   <div className="text-2xl font-serif font-bold text-rose-600">{matchesCount}</div>
-                  <div className="text-xs text-stone-500 mt-0.5">Friends</div>
+                  <div className="text-xs text-stone-500 mt-0.5">Partners</div>
                 </div>
               </div>
 

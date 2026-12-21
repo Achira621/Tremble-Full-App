@@ -7,12 +7,15 @@ import {
   Loader,
   RefreshCw,
   X,
+  Inbox,
+  Check,
+  Send,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import api from '../../services/api';
 import { PublicBooksModal } from './PublicBooksModal';
 
-interface FriendPageItem {
+interface PartnerPageItem {
   glimpse: {
     id: string;
     userId: string;
@@ -42,6 +45,33 @@ interface FriendPageItem {
   hasResonated: boolean;
 }
 
+interface IncomingPlane {
+  matchId: string;
+  createdAt: string;
+  user: {
+    id: string;
+    username?: string;
+    name: string;
+    profile_photo?: string | null;
+    photos?: any[];
+    age?: number;
+    bio?: string;
+  };
+}
+
+interface PartnerSummary {
+  matchId: string;
+  matchedAt: string;
+  user: {
+    id: string;
+    username?: string;
+    full_name?: string;
+    name?: string;
+    profile_photo?: string | null;
+    age?: number;
+  };
+}
+
 interface DiscoveryProps {
   onLike?: (profile: any) => void;
   onPass?: (profile: any) => void;
@@ -50,33 +80,83 @@ interface DiscoveryProps {
 }
 
 export function Discovery(_props: DiscoveryProps) {
-  const [items, setItems] = useState<FriendPageItem[]>([]);
-  const [friendCount, setFriendCount] = useState(0);
+  const [items, setItems] = useState<PartnerPageItem[]>([]);
+  const [partnerCount, setPartnerCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [viewingUserId, setViewingUserId] = useState<string | null>(null);
 
+  // Paper Plane Bin (incoming partner requests + partner library directory)
+  const [binOpen, setBinOpen] = useState(false);
+  const [incomingPlanes, setIncomingPlanes] = useState<IncomingPlane[]>([]);
+  const [partners, setPartners] = useState<PartnerSummary[]>([]);
+
   // Margin notes (comments) drawer
-  const [activeNotePage, setActiveNotePage] = useState<FriendPageItem | null>(null);
+  const [activeNotePage, setActiveNotePage] = useState<PartnerPageItem | null>(null);
   const [comments, setComments] = useState<any[]>([]);
   const [commentText, setCommentText] = useState('');
   const [postingComment, setPostingComment] = useState(false);
 
   useEffect(() => {
-    loadFriendsFeed();
+    loadAll();
+    const timer = setInterval(loadBinData, 10000);
+    return () => clearInterval(timer);
   }, []);
 
-  const loadFriendsFeed = async () => {
+  const loadBinData = async () => {
+    try {
+      const [incRes, matchRes] = await Promise.all([
+        api.matches.getIncoming(),
+        api.matches.getMatches(),
+      ]);
+      if (incRes.success && Array.isArray(incRes.data)) {
+        setIncomingPlanes(incRes.data);
+      }
+      if (matchRes.success && Array.isArray(matchRes.data)) {
+        setPartners(matchRes.data as any);
+        setPartnerCount(matchRes.data.length);
+      }
+    } catch {
+      // ignore transient polling error
+    }
+  };
+
+  const loadAll = async () => {
     try {
       setLoading(true);
-      const res: any = await api.glimpses.getFriendsFeed(40);
+      const [feedRes] = await Promise.all([
+        api.glimpses.getFriendsFeed(40),
+        loadBinData(),
+      ]);
+      const res: any = feedRes;
       if (res.success && Array.isArray(res.data)) {
         setItems(res.data);
-        setFriendCount(res.friendCount || 0);
+        if (typeof res.friendCount === 'number') setPartnerCount(res.friendCount);
       }
     } catch (err) {
-      console.error('Failed to load friends feed:', err);
+      console.error('Failed to load partners feed:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleAcceptPlane = async (plane: IncomingPlane) => {
+    setIncomingPlanes((prev) => prev.filter((p) => p.matchId !== plane.matchId));
+    try {
+      const res = await api.matches.accept(plane.matchId);
+      if (res.success) {
+        await loadAll();
+      }
+    } catch {
+      loadBinData();
+    }
+  };
+
+  const handleDeclinePlane = async (plane: IncomingPlane) => {
+    setIncomingPlanes((prev) => prev.filter((p) => p.matchId !== plane.matchId));
+    try {
+      await api.matches.decline(plane.matchId);
+    } catch {
+      loadBinData();
     }
   };
 
@@ -107,7 +187,7 @@ export function Discovery(_props: DiscoveryProps) {
         );
       }
     } catch {
-      loadFriendsFeed();
+      loadAll();
     }
   };
 
@@ -141,11 +221,11 @@ export function Discovery(_props: DiscoveryProps) {
         );
       }
     } catch {
-      loadFriendsFeed();
+      loadAll();
     }
   };
 
-  const openNotes = async (item: FriendPageItem) => {
+  const openNotes = async (item: PartnerPageItem) => {
     setActiveNotePage(item);
     setCommentText('');
     try {
@@ -184,12 +264,21 @@ export function Discovery(_props: DiscoveryProps) {
     return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   };
 
+  const getAvatar = (u: any) => {
+    if (u?.profile_photo) return u.profile_photo;
+    if (u?.profilePhoto) return u.profilePhoto;
+    const first = Array.isArray(u?.photos) ? u.photos[0] : null;
+    if (typeof first === 'string' && first) return first;
+    if (first && typeof first === 'object' && first.url) return first.url;
+    return `https://i.pravatar.cc/150?u=${u?.id}`;
+  };
+
   if (loading) {
     return (
       <div className="h-full bg-[#F1EDE4] flex items-center justify-center">
         <div className="text-center">
           <Loader className="animate-spin mx-auto mb-3 text-[#1A1918]" size={24} />
-          <p className="text-[11px] uppercase tracking-[0.18em] text-[#6E6A63]">Loading friends</p>
+          <p className="text-[11px] uppercase tracking-[0.18em] text-[#6E6A63]">Loading partners</p>
         </div>
       </div>
     );
@@ -201,24 +290,51 @@ export function Discovery(_props: DiscoveryProps) {
         <PublicBooksModal userId={viewingUserId} onClose={() => setViewingUserId(null)} />
       )}
 
-      {/* Minimal Editorial Header */}
+      {/* Minimal Header with Top-Center PAPER PLANE BIN */}
       <header className="sticky top-0 z-20 bg-[#FAF8F4]/95 backdrop-blur-md border-b border-[#E6E1D7]">
-        <div className="max-w-xl mx-auto px-5 py-3.5 flex items-center justify-between">
+        <div className="max-w-xl mx-auto px-4 py-3 grid grid-cols-3 items-center">
+          {/* Left: Discover Title */}
           <div>
-            <h1 className="font-serif text-[22px] text-[#1A1918] leading-none">Discover</h1>
-            <p className="text-[9px] uppercase tracking-[0.18em] text-[#787268] mt-1">
-              {friendCount > 0
-                ? `${friendCount} ${friendCount === 1 ? 'friend' : 'friends'} · latest pages`
-                : 'Your friends’ pages'}
+            <h1 className="font-serif text-[20px] text-[#1A1918] leading-none">Discover</h1>
+            <p className="text-[9px] uppercase tracking-[0.16em] text-[#787268] mt-1">
+              {partnerCount} {partnerCount === 1 ? 'partner' : 'partners'}
             </p>
           </div>
-          <button
-            onClick={loadFriendsFeed}
-            title="Refresh friends feed"
-            className="h-8 w-8 border border-[#CFC9BC] text-[#1A1918] flex items-center justify-center hover:bg-[#E7E2D7] transition-colors"
-          >
-            <RefreshCw size={13} />
-          </button>
+
+          {/* Top Center: Paper Plane Bin */}
+          <div className="flex justify-center">
+            <button
+              onClick={() => {
+                setBinOpen(true);
+                loadBinData();
+              }}
+              className={`relative h-9 px-3.5 rounded-full border flex items-center gap-1.5 text-[10px] uppercase tracking-[0.12em] font-semibold transition-colors ${
+                incomingPlanes.length > 0
+                  ? 'bg-[#1A1918] border-[#1A1918] text-[#FAF8F4] shadow-sm'
+                  : 'bg-white border-[#CFC9BC] text-[#1A1918] hover:bg-[#EAE5DA]'
+              }`}
+              title="Paper Plane Bin — Partner requests & libraries"
+            >
+              <Inbox size={14} />
+              <span>Plane Bin</span>
+              {incomingPlanes.length > 0 && (
+                <span className="ml-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#FAF8F4] text-[#1A1918] text-[9px] font-bold flex items-center justify-center">
+                  {incomingPlanes.length}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* Right: Refresh */}
+          <div className="flex justify-end">
+            <button
+              onClick={loadAll}
+              title="Refresh partners feed"
+              className="h-8 w-8 border border-[#CFC9BC] text-[#1A1918] flex items-center justify-center hover:bg-[#E7E2D7] transition-colors"
+            >
+              <RefreshCw size={13} />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -228,17 +344,25 @@ export function Discovery(_props: DiscoveryProps) {
           <div className="bg-[#FAF8F4] border border-[#CFC9BC] p-8 shadow-sm">
             <BookOpen size={28} strokeWidth={1.4} className="mx-auto mb-3 text-[#787268]" />
             <h2 className="font-serif text-xl text-[#1A1918] mb-2">
-              {friendCount === 0 ? 'No friends yet' : 'Quiet for now'}
+              {partnerCount === 0 ? 'No partners yet' : 'Quiet for now'}
             </h2>
-            <p className="text-xs text-[#6E6A63] leading-relaxed">
-              {friendCount === 0
-                ? 'Open the Pages tab to turn through random peoples’ pages. Tear a page to send a paper plane — once accepted, their pages appear here.'
-                : 'Your friends have not posted any public pages yet.'}
+            <p className="text-xs text-[#6E6A63] leading-relaxed mb-4">
+              {partnerCount === 0
+                ? 'Open the Pages tab to turn through random peoples’ pages. Tear a page to send a paper plane — collected requests land in the Plane Bin above.'
+                : 'Your partners have not posted any public pages yet.'}
             </p>
+            {incomingPlanes.length > 0 && (
+              <button
+                onClick={() => setBinOpen(true)}
+                className="px-4 py-2 bg-[#1A1918] text-[#FAF8F4] text-[10px] uppercase tracking-[0.14em]"
+              >
+                Open Plane Bin ({incomingPlanes.length})
+              </button>
+            )}
           </div>
         </div>
       ) : (
-        /* Downward-scrolling Friends Content Stream */
+        /* Downward-scrolling Partners Content Stream */
         <div className="max-w-xl mx-auto px-4 py-5 pb-28 space-y-6">
           {items.map((item) => {
             const imgs =
@@ -254,14 +378,13 @@ export function Discovery(_props: DiscoveryProps) {
                 key={item.glimpse.id}
                 className="bg-[#FAF8F4] border border-[#DDD7CB] shadow-[0_8px_24px_rgba(26,25,24,0.08)] overflow-hidden"
               >
-                {/* Author Header */}
                 <div className="px-4 py-3 border-b border-[#E6E1D7] flex items-center justify-between gap-3">
                   <button
                     onClick={() => setViewingUserId(item.user.id)}
                     className="flex items-center gap-2.5 text-left min-w-0 group"
                   >
                     <img
-                      src={item.user.profilePhoto || `https://i.pravatar.cc/150?u=${item.user.id}`}
+                      src={getAvatar(item.user)}
                       alt={item.user.name}
                       className="w-9 h-9 rounded-full object-cover border border-[#CFC9BC]"
                     />
@@ -280,19 +403,18 @@ export function Discovery(_props: DiscoveryProps) {
                   </span>
                 </div>
 
-                {/* Clickable Photo / Collage -> Opens Display Book */}
                 <button
                   type="button"
                   onClick={() => setViewingUserId(item.user.id)}
                   className="block w-full bg-[#DED9CF]"
-                  title="Open their Display Book"
+                  title="Open partner's public library"
                 >
                   <div className={`grid gap-[2px] ${imgs.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
                     {imgs.slice(0, 4).map((src, i) => (
                       <img
                         key={src + i}
                         src={src}
-                        alt="Friend page"
+                        alt="Partner page"
                         className={`w-full object-cover bg-[#ECE8E0] ${
                           imgs.length === 1
                             ? 'aspect-[4/5]'
@@ -305,7 +427,6 @@ export function Discovery(_props: DiscoveryProps) {
                   </div>
                 </button>
 
-                {/* Journal Notes & Caption */}
                 <div className="px-4 py-3 space-y-2">
                   {item.glimpse.answers && item.glimpse.answers.length > 0 && (
                     <div className="space-y-1 pb-2 border-b border-[#E6E1D7]">
@@ -331,7 +452,7 @@ export function Discovery(_props: DiscoveryProps) {
                     </p>
                   )}
 
-                  {/* Friends Action Bar: Tremble · Resonate · Notes */}
+                  {/* Partners Action Bar: Tremble · Resonate · Notes */}
                   <div className="pt-2 border-t border-[#E6E1D7] flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <button
@@ -374,6 +495,140 @@ export function Discovery(_props: DiscoveryProps) {
         </div>
       )}
 
+      {/* PAPER PLANE BIN MODAL (Incoming Partner Requests + Public Partner Libraries) */}
+      <AnimatePresence>
+        {binOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[200] bg-black/50 flex items-center justify-center p-4"
+            onClick={() => setBinOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: -16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -16 }}
+              transition={{ duration: 0.2 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-[#FAF8F4] border border-[#CFC9BC] shadow-2xl max-h-[82vh] flex flex-col overflow-hidden"
+            >
+              <div className="px-5 py-4 border-b border-[#E6E1D7] flex items-center justify-between">
+                <div>
+                  <p className="text-[9px] uppercase tracking-[0.18em] text-[#787268] flex items-center gap-1">
+                    <Send size={10} />
+                    Paper Plane Bin
+                  </p>
+                  <h2 className="font-serif text-xl text-[#1A1918]">Partner Requests & Libraries</h2>
+                </div>
+                <button onClick={() => setBinOpen(false)} className="p-1.5 text-[#6E6A63] hover:text-[#1A1918]">
+                  <X size={20} />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto divide-y divide-[#E6E1D7]">
+                {/* Section 1: Incoming Paper Planes */}
+                <div className="p-4 space-y-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#787268]">
+                    Incoming Paper Planes ({incomingPlanes.length})
+                  </p>
+                  {incomingPlanes.length === 0 ? (
+                    <p className="text-xs italic font-serif text-[#787268] py-3">
+                      Your bin is empty right now.
+                    </p>
+                  ) : (
+                    incomingPlanes.map((plane) => (
+                      <div
+                        key={plane.matchId}
+                        className="bg-white border border-[#DED9CF] p-3 space-y-2.5"
+                      >
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={getAvatar(plane.user)}
+                            alt={plane.user.name}
+                            className="w-11 h-11 rounded-full object-cover border border-[#CFC9BC]"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <p className="font-serif text-[15px] text-[#1A1918] truncate">{plane.user.name}</p>
+                            <p className="text-[10px] uppercase tracking-[0.1em] text-[#787268] truncate">
+                              @{plane.user.username || 'user'}
+                            </p>
+                          </div>
+                        </div>
+
+                        {plane.user.bio && (
+                          <p className="text-xs font-serif italic text-[#4E4A44] line-clamp-2">{plane.user.bio}</p>
+                        )}
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => setViewingUserId(plane.user.id)}
+                            className="flex-1 h-8 border border-[#CFC9BC] bg-[#FAF8F4] text-[#1A1918] text-[10px] uppercase tracking-[0.12em] flex items-center justify-center gap-1 hover:bg-[#EAE5DA]"
+                          >
+                            <BookOpen size={12} />
+                            Library
+                          </button>
+                          <button
+                            onClick={() => handleAcceptPlane(plane)}
+                            className="flex-1 h-8 bg-[#1A1918] text-[#FAF8F4] text-[10px] uppercase tracking-[0.12em] flex items-center justify-center gap-1 hover:bg-[#33312E]"
+                          >
+                            <Check size={12} />
+                            Accept
+                          </button>
+                          <button
+                            onClick={() => handleDeclinePlane(plane)}
+                            title="Decline"
+                            className="h-8 w-8 border border-[#CFC9BC] bg-white text-[#6E6A63] flex items-center justify-center hover:bg-[#EAE5DA]"
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Section 2: Accepted Partners' Public Libraries */}
+                <div className="p-4 space-y-2.5">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#787268]">
+                    Partner Libraries ({partners.length})
+                  </p>
+                  {partners.length === 0 ? (
+                    <p className="text-xs italic font-serif text-[#787268] py-2">
+                      Accept a paper plane to browse your partner’s public library here.
+                    </p>
+                  ) : (
+                    partners.map((p) => {
+                      const name = p.user?.full_name || p.user?.name || p.user?.username || 'Partner';
+                      return (
+                        <button
+                          key={p.matchId}
+                          onClick={() => setViewingUserId(p.user.id)}
+                          className="w-full p-2.5 bg-white border border-[#DED9CF] hover:bg-[#F4F0E7] flex items-center gap-3 text-left transition-colors"
+                        >
+                          <img
+                            src={getAvatar(p.user)}
+                            alt={name}
+                            className="w-10 h-10 rounded-full object-cover border border-[#CFC9BC]"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <p className="font-serif text-sm text-[#1A1918] truncate">{name}</p>
+                            <p className="text-[10px] uppercase tracking-[0.1em] text-[#787268] truncate">
+                              View public partner library
+                            </p>
+                          </div>
+                          <BookOpen size={15} className="text-[#787268] flex-shrink-0" />
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Margin Notes Drawer */}
       <AnimatePresence>
         {activeNotePage && (
@@ -407,7 +662,7 @@ export function Discovery(_props: DiscoveryProps) {
                   comments.map((c: any) => (
                     <div key={c.id} className="pb-2.5 border-b border-[#EBE6DC] last:border-0">
                       <p className="text-[11px] uppercase tracking-[0.1em] text-[#787268] mb-0.5">
-                        {c.user?.name || c.user?.username || 'Friend'}
+                        {c.user?.name || c.user?.username || 'Partner'}
                       </p>
                       <p className="text-sm font-serif text-[#1A1918]">{c.content}</p>
                     </div>

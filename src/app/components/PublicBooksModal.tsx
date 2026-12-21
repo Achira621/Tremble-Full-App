@@ -54,7 +54,7 @@ export function PublicBooksModal({ userId, onClose }: PublicBooksModalProps) {
       <div className="bg-[#FAF8F4] border border-[#CFC9BC] w-full max-w-lg max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
         <div className="px-5 py-4 border-b border-[#E6E1D7] flex items-center justify-between bg-[#FAF8F4]">
           <div>
-            <p className="text-[9px] uppercase tracking-[0.18em] text-[#787268]">Frontpage</p>
+            <p className="text-[9px] uppercase tracking-[0.18em] text-[#787268]">Partner Library</p>
             <h2 className="font-serif text-lg text-[#1A1918]">
               {frontpage ? frontpage.name : 'Public Books'}
             </h2>

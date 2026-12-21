@@ -162,7 +162,7 @@ export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps)
       setUndoCount(historyRef.current.size);
       setPages((prev) => prev.slice(1));
       setAnimState('idle');
-      setSentNotice(`Request sent to ${targetName}`);
+      setSentNotice(`Paper plane sent to ${targetName}`);
       setTimeout(() => setSentNotice(null), 2200);
     }, 1450);
   };
