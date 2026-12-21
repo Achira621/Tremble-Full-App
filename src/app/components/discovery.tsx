@@ -123,9 +123,8 @@ export function Discovery({ onLike, onPass, onSuperLike, onUndo }: DiscoveryProp
   if (!currentProfile || currentIndex >= profiles.length) {
     return (
       <div className="h-full flex flex-col items-center justify-center bg-gradient-to-br from-pink-50 via-purple-50 to-blue-50 p-8 text-center">
-        <div className="text-6xl mb-4">👋</div>
-        <h2 className="text-2xl font-bold text-gray-800 mb-2">No more profiles</h2>
-        <p className="text-gray-600 mb-6">Check back later for more people!</p>
+        <h2 className="text-2xl font-serif text-[#1A1918] mb-2">No more profiles</h2>
+        <p className="text-xs text-[#6E6A63] mb-6">Check back later for more people.</p>
         <div className="flex gap-3">
           {undoCount > 0 && (
             <button

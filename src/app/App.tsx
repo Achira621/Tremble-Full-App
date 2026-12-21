@@ -4,14 +4,16 @@ import {
   Compass,
   MessageCircle,
   BookOpen,
-  PlusCircle,
+  Book,
+  Plane,
+  Grid,
+  Plus,
   X,
   Check,
   ImagePlus,
   Trash2,
   Globe,
   Lock,
-  Plus,
 } from 'lucide-react';
 import { Onboarding, UserProfile } from './components/onboarding';
 import { Discovery } from './components/discovery';
@@ -74,10 +76,15 @@ export default function App() {
 
   // New book form
   const [newBookTitle, setNewBookTitle] = useState('');
-  const [newBookEmoji, setNewBookEmoji] = useState('📖');
   const [newBookDesc, setNewBookDesc] = useState('');
   const [newBookPublic, setNewBookPublic] = useState(true);
   const [creatingBook, setCreatingBook] = useState(false);
+
+  const renderBookIcon = (slug?: string) => {
+    if (slug === 'travel') return <Plane size={14} />;
+    if (slug === 'patterns') return <Grid size={14} />;
+    return <Book size={14} />;
+  };
 
   const fetchMatchesCount = async () => {
     try {
@@ -286,7 +293,7 @@ export default function App() {
     try {
       const res = await api.books.create({
         title: newBookTitle.trim(),
-        emoji: newBookEmoji.trim() || '📖',
+        emoji: '',
         description: newBookDesc.trim(),
         isPublic: newBookPublic,
       });
@@ -295,7 +302,6 @@ export default function App() {
         setSelectedBookId(res.data.id);
         setNewBookTitle('');
         setNewBookDesc('');
-        setNewBookEmoji('📖');
         setActiveModal(null);
       }
     } finally {
@@ -347,8 +353,8 @@ export default function App() {
   return (
     <div className="h-dvh h-screen flex flex-col relative overflow-hidden bg-[#FBF6EE]">
       {/* Version Badge */}
-      <div className="absolute top-2 left-2 z-[100] bg-stone-900/60 text-white text-[10px] px-2 py-0.5 rounded-full pointer-events-none">
-        v2.0
+      <div className="absolute top-2 left-2 z-[100] bg-[#1A1918]/75 text-[#FAF8F4] text-[9px] uppercase tracking-[0.12em] px-2 py-0.5 pointer-events-none">
+        v3.0
       </div>
 
       {/* Two-Part Glimpse Studio (Daily Collage Page + Special Moment) */}
@@ -433,20 +439,12 @@ export default function App() {
             {activeModal === 'newBook' && (
               <div className="space-y-4">
                 <h2 className="text-xl font-serif font-bold text-stone-900">Create a New Book</h2>
-                <div className="flex gap-2">
-                  <input
-                    value={newBookEmoji}
-                    onChange={(e) => setNewBookEmoji(e.target.value)}
-                    className="w-16 text-center text-xl px-2 py-2.5 rounded-xl bg-white border border-amber-200"
-                    maxLength={2}
-                  />
-                  <input
-                    value={newBookTitle}
-                    onChange={(e) => setNewBookTitle(e.target.value)}
-                    placeholder="Book title (e.g. Recipes, Sketchbook)"
-                    className="flex-1 px-4 py-2.5 rounded-xl bg-white border border-amber-200 focus:outline-none focus:ring-2 focus:ring-amber-400"
-                  />
-                </div>
+                <input
+                  value={newBookTitle}
+                  onChange={(e) => setNewBookTitle(e.target.value)}
+                  placeholder="Book title (e.g. Recipes, Sketchbook)"
+                  className="w-full px-4 py-2.5 bg-white border border-[#CFC9BC] text-sm font-serif focus:outline-none focus:border-[#1A1918]"
+                />
                 <textarea
                   rows={2}
                   value={newBookDesc}
@@ -663,14 +661,14 @@ export default function App() {
                     <button
                       key={b.id}
                       onClick={() => setSelectedBookId(b.id)}
-                      className={`flex-shrink-0 px-3.5 py-2.5 rounded-2xl border text-sm font-medium transition-all ${
+                      className={`flex-shrink-0 px-3.5 py-2 border text-[11px] uppercase tracking-[0.1em] flex items-center gap-1.5 transition-colors ${
                         activeBook?.id === b.id
-                          ? 'bg-amber-600 text-white border-amber-600 shadow'
-                          : 'bg-white text-stone-700 border-amber-200 hover:bg-amber-50'
+                          ? 'bg-[#1A1918] text-[#FAF8F4] border-[#1A1918]'
+                          : 'bg-white text-[#4E4A44] border-[#CFC9BC] hover:bg-[#EFEBE2]'
                       }`}
                     >
-                      {b.emoji} {b.title}
-                      <span className="ml-1.5 text-xs opacity-75">({b.pageCount})</span>
+                      {renderBookIcon(b.slug)}
+                      {b.title} ({b.pageCount})
                     </button>
                   ))}
                 </div>
@@ -779,59 +777,58 @@ export default function App() {
         )}
       </div>
 
-      {/* Floating Pill Bottom Navigation (always visible on every screen) */}
-      <nav className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[120] w-[calc(100%-24px)] max-w-md bg-[#FFFDF8]/95 backdrop-blur-xl border border-amber-200/90 rounded-full shadow-[0_10px_32px_rgba(90,55,20,0.18)] px-3 py-1.5">
-        <div className="flex items-center justify-around h-14 relative">
+      {/* Floating Pill Bottom Navigation (minimal archival charcoal & paper) */}
+      <nav className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[120] w-[calc(100%-28px)] max-w-[400px] bg-[#1A1918]/95 backdrop-blur-md border border-[#33312E] rounded-full shadow-[0_12px_32px_rgba(26,25,24,0.3)] px-2.5 py-1.5">
+        <div className="flex items-center justify-around h-12 relative">
           <button
             onClick={() => setCurrentView('feed')}
-            className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1.5 rounded-full transition-colors ${
-              currentView === 'feed' ? 'text-amber-700 bg-amber-100/70' : 'text-stone-500 hover:text-stone-800'
+            className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-full transition-colors ${
+              currentView === 'feed' ? 'text-[#FAF8F4] bg-white/15' : 'text-[#A6A096] hover:text-[#FAF8F4]'
             }`}
           >
-            <Home size={20} fill={currentView === 'feed' ? 'currentColor' : 'none'} />
-            <span className="text-[10px] font-semibold">Pages</span>
+            <Home size={18} />
+            <span className="text-[9px] uppercase tracking-[0.08em]">Pages</span>
           </button>
 
           <button
             onClick={() => setCurrentView('discover')}
-            className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1.5 rounded-full transition-colors ${
-              currentView === 'discover' ? 'text-amber-700 bg-amber-100/70' : 'text-stone-500 hover:text-stone-800'
+            className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-full transition-colors ${
+              currentView === 'discover' ? 'text-[#FAF8F4] bg-white/15' : 'text-[#A6A096] hover:text-[#FAF8F4]'
             }`}
           >
-            <Compass size={20} fill={currentView === 'discover' ? 'currentColor' : 'none'} />
-            <span className="text-[10px] font-semibold">Discover</span>
+            <Compass size={18} />
+            <span className="text-[9px] uppercase tracking-[0.08em]">Discover</span>
           </button>
 
-          {/* Write New Page Button */}
           <button
             onClick={() => setShowUploadModal(true)}
-            className="w-12 h-12 -mt-4 bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 rounded-full flex items-center justify-center text-white shadow-lg shadow-amber-500/40 ring-4 ring-[#FFFDF8] hover:scale-105 transition-transform flex-shrink-0"
+            className="w-10 h-10 bg-[#FAF8F4] text-[#1A1918] rounded-full flex items-center justify-center shadow hover:scale-105 transition-transform flex-shrink-0"
             title="Write a new page"
           >
-            <PlusCircle size={25} />
+            <Plus size={20} strokeWidth={2.2} />
           </button>
 
           <button
             onClick={() => setCurrentView('messages')}
-            className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1.5 rounded-full transition-colors relative ${
-              currentView === 'messages' ? 'text-amber-700 bg-amber-100/70' : 'text-stone-500 hover:text-stone-800'
+            className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-full transition-colors relative ${
+              currentView === 'messages' ? 'text-[#FAF8F4] bg-white/15' : 'text-[#A6A096] hover:text-[#FAF8F4]'
             }`}
           >
-            <MessageCircle size={20} fill={currentView === 'messages' ? 'currentColor' : 'none'} />
-            <span className="text-[10px] font-semibold">Messages</span>
+            <MessageCircle size={18} />
+            <span className="text-[9px] uppercase tracking-[0.08em]">Chat</span>
             {matchesCount > 0 && (
-              <div className="absolute top-1 right-2 w-2 h-2 bg-rose-500 rounded-full" />
+              <div className="absolute top-1 right-2.5 w-1.5 h-1.5 bg-[#FAF8F4] rounded-full" />
             )}
           </button>
 
           <button
             onClick={() => setCurrentView('frontpage')}
-            className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1.5 rounded-full transition-colors ${
-              currentView === 'frontpage' ? 'text-amber-700 bg-amber-100/70' : 'text-stone-500 hover:text-stone-800'
+            className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-full transition-colors ${
+              currentView === 'frontpage' ? 'text-[#FAF8F4] bg-white/15' : 'text-[#A6A096] hover:text-[#FAF8F4]'
             }`}
           >
-            <BookOpen size={20} fill={currentView === 'frontpage' ? 'currentColor' : 'none'} />
-            <span className="text-[10px] font-semibold">Frontpage</span>
+            <BookOpen size={18} />
+            <span className="text-[9px] uppercase tracking-[0.08em]">Books</span>
           </button>
         </div>
       </nav>

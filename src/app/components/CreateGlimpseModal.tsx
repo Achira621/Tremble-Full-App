@@ -313,7 +313,7 @@ export function CreateGlimpseModal({ onClose, onSuccess }: CreateGlimpseModalPro
               >
                 {books.map((b) => (
                   <option key={b.id} value={b.id}>
-                    {b.emoji} {b.title}
+                    {b.title}
                   </option>
                 ))}
               </select>
@@ -370,7 +370,7 @@ export function CreateGlimpseModal({ onClose, onSuccess }: CreateGlimpseModalPro
             type="button"
             onClick={handleSubmit}
             disabled={saving || uploadingPhoto || photos.length === 0}
-            className="w-full py-3 rounded-2xl bg-gradient-to-r from-amber-600 via-orange-500 to-rose-500 text-white font-semibold shadow-md disabled:opacity-40 flex items-center justify-center gap-2"
+            className="w-full py-3 bg-[#1A1918] hover:bg-[#33312E] text-[#FAF8F4] text-[11px] uppercase tracking-[0.14em] font-semibold disabled:opacity-40 flex items-center justify-center gap-2 transition-colors"
           >
             {saving ? (
               <>
