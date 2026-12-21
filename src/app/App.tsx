@@ -16,6 +16,8 @@ import {
   Lock,
   Copy,
   Share2,
+  QrCode,
+  ChevronRight,
 } from 'lucide-react';
 import { Onboarding, UserProfile } from './components/onboarding';
 import { Discovery } from './components/discovery';
@@ -70,7 +72,7 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(true);
 
   // Modals
-  const [activeModal, setActiveModal] = useState<'edit' | 'privacy' | 'notifications' | 'newBook' | null>(null);
+  const [activeModal, setActiveModal] = useState<'edit' | 'privacy' | 'notifications' | 'newBook' | 'isbn' | null>(null);
   const [settings, setSettings] = useState<UserSettings>(loadSettings);
   const [editName, setEditName] = useState('');
   const [editAge, setEditAge] = useState('');
@@ -446,7 +448,7 @@ export default function App() {
     <div className="h-dvh h-screen flex flex-col relative overflow-hidden bg-[#FBF6EE]">
       {/* Version Badge */}
       <div className="absolute top-2 left-2 z-[100] bg-[#1A1918]/75 text-[#FAF8F4] text-[9px] uppercase tracking-[0.12em] px-2 py-0.5 pointer-events-none">
-        v3.3
+        v3.4
       </div>
 
       {/* Shared ISBN Partner Library Modal */}
@@ -592,6 +594,42 @@ export default function App() {
               </div>
             )}
 
+            {activeModal === 'isbn' && userIsbn && (
+              <div className="space-y-4 text-center">
+                <div>
+                  <p className="text-[9px] uppercase tracking-[0.2em] text-[#787268]">Personal Book Identifier</p>
+                  <h2 className="text-xl font-serif text-[#1A1918] mt-1">Share Your Library</h2>
+                </div>
+                <div className="inline-block p-3 bg-white border border-[#DED9CF]">
+                  <img
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=4&color=1A1918&bgcolor=FFFFFF&data=${encodeURIComponent(`${typeof window !== 'undefined' ? window.location.origin : 'https://tremble-full-app.vercel.app'}/?isbn=${userIsbn}`)}`}
+                    alt="Book ISBN QR Code"
+                    className="w-44 h-44"
+                  />
+                </div>
+                <p className="font-mono text-sm font-semibold text-[#1A1918] tracking-wide">{userIsbn}</p>
+                <p className="text-xs font-serif italic text-[#6E6A63]">
+                  Friends can scan this QR or enter your ISBN in the Plane Bin to send you a paper plane.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    onClick={handleCopyIsbn}
+                    className="flex-1 py-2.5 border border-[#1A1918] text-[#1A1918] text-[10px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 hover:bg-[#EFEBE2]"
+                  >
+                    {copiedIsbn ? <Check size={13} /> : <Copy size={13} />}
+                    {copiedIsbn ? 'Copied' : 'Copy Link'}
+                  </button>
+                  <button
+                    onClick={handleShareIsbn}
+                    className="flex-1 py-2.5 bg-[#1A1918] text-[#FAF8F4] text-[10px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 hover:bg-[#33312E]"
+                  >
+                    <Share2 size={13} />
+                    Share
+                  </button>
+                </div>
+              </div>
+            )}
+
             {activeModal === 'notifications' && (
               <div className="space-y-4">
                 <h2 className="text-xl font-serif font-bold text-stone-900">Notifications</h2>
@@ -638,90 +676,96 @@ export default function App() {
         )}
         {currentView === 'messages' && <Messages currentUserId={userProfile.id} />}
         {currentView === 'frontpage' && (
-          <div className="h-full bg-[#FBF6EE] overflow-y-auto">
-            <div className="max-w-2xl mx-auto p-4 sm:p-6 pb-28 space-y-6">
-              {/* FRONTPAGE CARD (your cover, bio, interests & photos) */}
-              <div className="bg-[#FFFDF8] border border-amber-200/90 rounded-3xl p-6 shadow-md relative overflow-hidden">
-                <div className="absolute left-0 top-0 bottom-0 w-2 bg-gradient-to-b from-amber-500 via-orange-400 to-rose-400" />
-                <div className="pl-2">
-                  <p className="text-[10px] font-semibold uppercase tracking-widest text-amber-700 mb-3">
-                    Frontpage
-                  </p>
-                  <div className="flex items-start gap-4 mb-5">
+          <div className="h-full bg-[#F1EDE4] overflow-y-auto">
+            <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-5 pb-28 space-y-6">
+              {/* FRONTPAGE SHEET (archival cotton paper, compact ISBN colophon) */}
+              <section className="bg-[#FAF8F4] border border-[#DDD7CB] shadow-[0_8px_28px_rgba(26,25,24,0.08)] relative overflow-hidden">
+                {/* Binding spine rule */}
+                <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-[#1A1918]" />
+
+                <div className="pl-6 pr-5 py-5 space-y-5">
+                  {/* Top Folio Header */}
+                  <div className="flex items-center justify-between border-b border-[#E6E1D7] pb-2.5">
+                    <span className="text-[9px] uppercase tracking-[0.22em] text-[#787268]">Frontpage</span>
+                    {/* Compact inline ISBN colophon (zero clutter!) */}
+                    {userIsbn && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={handleCopyIsbn}
+                          title="Copy shareable ISBN link"
+                          className="font-mono text-[10px] text-[#6E6A63] hover:text-[#1A1918] tracking-wide flex items-center gap-1 transition-colors"
+                        >
+                          <span>ISBN {userIsbn}</span>
+                          {copiedIsbn ? <Check size={11} className="text-[#1A1918]" /> : <Copy size={11} />}
+                        </button>
+                        <button
+                          onClick={() => setActiveModal('isbn')}
+                          title="Open QR Code & Share"
+                          className="p-1 text-[#6E6A63] hover:text-[#1A1918] border border-transparent hover:border-[#CFC9BC] transition-colors"
+                        >
+                          <QrCode size={13} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Cover Identity */}
+                  <div className="flex items-start gap-4">
                     <img
                       src={userProfile.photos[0] || `https://i.pravatar.cc/150?u=${userProfile.id}`}
                       alt={userProfile.name}
-                      className="w-24 h-24 rounded-2xl object-cover border-2 border-amber-200 shadow-sm"
+                      className="w-20 h-24 object-cover border border-[#CFC9BC] flex-shrink-0 bg-[#ECE8E0]"
                     />
                     <div className="flex-1 min-w-0">
-                      <h1 className="text-3xl font-serif font-bold text-stone-900 mb-1 truncate">
+                      <h1 className="text-2xl sm:text-3xl font-serif text-[#1A1918] leading-tight truncate">
                         {userProfile.name}
                         {settings.showAge ? `, ${userProfile.age}` : ''}
                       </h1>
-                      <p className="text-stone-600 font-serif italic text-sm">
-                        {userProfile.bio || 'No Frontpage note yet — tap Edit Frontpage below.'}
+                      <p className="text-[13px] font-serif italic text-[#4E4A44] mt-1.5 leading-relaxed">
+                        {userProfile.bio || 'No note yet. Tap Edit Frontpage to add one.'}
                       </p>
                     </div>
                   </div>
 
-                  {/* Frontpage Book ISBN & Scannable QR Card */}
-                  {userIsbn && (
-                    <div className="mb-5 bg-[#FAF8F4] border border-[#CFC9BC] p-3.5 flex items-center gap-3.5">
-                      <img
-                        src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=4&color=1A1918&bgcolor=FAF8F4&data=${encodeURIComponent(`${typeof window !== 'undefined' ? window.location.origin : 'https://tremble-full-app.vercel.app'}/?isbn=${userIsbn}`)}`}
-                        alt="Book ISBN QR Code"
-                        className="w-16 h-16 border border-[#DDD7CB] bg-[#FAF8F4] flex-shrink-0"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-[9px] uppercase tracking-[0.16em] text-[#787268]">Personal Book ISBN</p>
-                        <p className="font-mono text-xs sm:text-sm text-[#1A1918] font-semibold truncate mt-0.5">
-                          {userIsbn}
-                        </p>
-                        <div className="flex items-center gap-2 mt-2">
-                          <button
-                            onClick={handleCopyIsbn}
-                            className="h-7 px-2.5 border border-[#CFC9BC] bg-white text-[#1A1918] text-[9px] uppercase tracking-[0.12em] flex items-center gap-1 hover:bg-[#EAE5DA]"
-                          >
-                            {copiedIsbn ? <Check size={11} /> : <Copy size={11} />}
-                            {copiedIsbn ? 'Copied' : 'Copy Link'}
-                          </button>
-                          <button
-                            onClick={handleShareIsbn}
-                            className="h-7 px-2.5 bg-[#1A1918] text-[#FAF8F4] text-[9px] uppercase tracking-[0.12em] flex items-center gap-1 hover:bg-[#33312E]"
-                          >
-                            <Share2 size={11} />
-                            Share
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Interests */}
-                  <div className="flex flex-wrap gap-2 mb-5">
-                    {userProfile.interests.length > 0 ? (
-                      userProfile.interests.map((interest) => (
+                  {/* Interests (crisp editorial small-caps) */}
+                  {userProfile.interests.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {userProfile.interests.map((interest) => (
                         <span
                           key={interest}
-                          className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-medium"
+                          className="px-2.5 py-1 border border-[#D4CEC2] bg-white text-[#4E4A44] text-[10px] uppercase tracking-[0.12em]"
                         >
                           {interest}
                         </span>
-                      ))
-                    ) : (
-                      <span className="text-xs text-stone-400">No interests added yet.</span>
-                    )}
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Ledger Stats Row */}
+                  <div className="grid grid-cols-3 border-t border-b border-[#E6E1D7] divide-x divide-[#E6E1D7] py-3">
+                    <div className="text-center">
+                      <div className="text-xl font-serif text-[#1A1918] leading-none">{books.length}</div>
+                      <div className="text-[9px] uppercase tracking-[0.16em] text-[#787268] mt-1">Volumes</div>
+                    </div>
+                    <div className="text-center">
+                      <div className="text-xl font-serif text-[#1A1918] leading-none">{likes.length + superLikes.length}</div>
+                      <div className="text-[9px] uppercase tracking-[0.16em] text-[#787268] mt-1">Kept</div>
+                    </div>
+                    <div className="text-center">
+                      <div className="text-xl font-serif text-[#1A1918] leading-none">{matchesCount}</div>
+                      <div className="text-[9px] uppercase tracking-[0.16em] text-[#787268] mt-1">Partners</div>
+                    </div>
                   </div>
 
-                  {/* Frontpage Cover Photos */}
+                  {/* Compact Frontpage Plates (Photos) */}
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <h2 className="text-xs font-semibold text-stone-500 uppercase tracking-wide">
-                        Frontpage Photos ({userProfile.photos.length})
-                      </h2>
-                      <label className="text-xs font-semibold text-amber-700 cursor-pointer flex items-center gap-1">
-                        <ImagePlus size={14} />
-                        {uploadingPhoto ? 'Uploading...' : 'Add Photo'}
+                      <span className="text-[9px] uppercase tracking-[0.18em] text-[#787268]">
+                        Plates ({userProfile.photos.length})
+                      </span>
+                      <label className="text-[10px] uppercase tracking-[0.12em] text-[#1A1918] hover:underline cursor-pointer flex items-center gap-1">
+                        <ImagePlus size={12} />
+                        {uploadingPhoto ? 'Uploading...' : 'Add Plate'}
                         <input
                           type="file"
                           accept="image/*"
@@ -735,21 +779,22 @@ export default function App() {
                         />
                       </label>
                     </div>
-                    <div className="grid grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-4 gap-2">
                       {userProfile.photos.map((photo, i) => (
-                        <div key={i} className="relative group aspect-square rounded-2xl overflow-hidden bg-stone-100">
-                          <img src={photo} alt={`Photo ${i + 1}`} className="w-full h-full object-cover" />
+                        <div key={i} className="relative group aspect-[3/4] bg-[#ECE8E0] border border-[#DED9CF] overflow-hidden">
+                          <img src={photo} alt={`Plate ${i + 1}`} className="w-full h-full object-cover" />
                           <button
                             onClick={() => handleRemoveProfilePhoto(i)}
-                            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-600"
+                            className="absolute top-1 right-1 w-6 h-6 bg-[#1A1918]/80 text-[#FAF8F4] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-700"
+                            title="Remove photo"
                           >
-                            <Trash2 size={12} />
+                            <Trash2 size={11} />
                           </button>
                         </div>
                       ))}
-                      <label className="aspect-square rounded-2xl border-2 border-dashed border-amber-300 text-amber-700 flex flex-col items-center justify-center cursor-pointer hover:bg-amber-50 transition-colors">
-                        <ImagePlus size={22} />
-                        <span className="text-[11px] font-medium mt-1">
+                      <label className="aspect-[3/4] border border-dashed border-[#CFC9BC] bg-white/60 text-[#787268] hover:text-[#1A1918] hover:border-[#1A1918] flex flex-col items-center justify-center cursor-pointer transition-colors">
+                        <Plus size={18} strokeWidth={1.5} />
+                        <span className="text-[9px] uppercase tracking-[0.12em] mt-1">
                           {uploadingPhoto ? '...' : 'Add'}
                         </span>
                         <input
@@ -767,155 +812,183 @@ export default function App() {
                     </div>
                   </div>
                 </div>
-              </div>
+              </section>
 
-              {/* MY BOOKS SHELF (Journal, Travel Book, Pattern Book, + New Book) */}
-              <div className="bg-[#FFFDF8] border border-amber-200/90 rounded-3xl p-5 shadow-md space-y-4">
-                <div className="flex items-center justify-between">
+              {/* OVERHAULED PHYSICAL BOOKSHELF LIBRARY */}
+              <section className="bg-[#FAF8F4] border border-[#DDD7CB] shadow-[0_8px_28px_rgba(26,25,24,0.08)] overflow-hidden">
+                <div className="px-5 py-4 border-b border-[#E6E1D7] flex items-center justify-between">
                   <div>
-                    <h2 className="text-lg font-serif font-bold text-stone-900">My Books</h2>
-                    <p className="text-xs text-stone-500">Journal, Travel Book, Pattern Book & custom shelves</p>
+                    <p className="text-[9px] uppercase tracking-[0.22em] text-[#787268]">Personal Archive</p>
+                    <h2 className="text-xl font-serif text-[#1A1918] leading-tight">Library</h2>
                   </div>
                   <button
                     onClick={() => setActiveModal('newBook')}
-                    className="px-3 py-1.5 rounded-full bg-stone-900 text-white text-xs font-semibold flex items-center gap-1 hover:bg-stone-800"
+                    className="h-8 px-3 bg-[#1A1918] text-[#FAF8F4] text-[10px] uppercase tracking-[0.14em] flex items-center gap-1 hover:bg-[#33312E] transition-colors"
                   >
-                    <Plus size={14} />
-                    New Book
+                    <Plus size={12} />
+                    New Volume
                   </button>
                 </div>
 
-                {/* Book Tabs */}
-                <div className="flex gap-2 overflow-x-auto pb-1">
-                  {books.map((b) => (
-                    <button
-                      key={b.id}
-                      onClick={() => setSelectedBookId(b.id)}
-                      className={`flex-shrink-0 px-3.5 py-2 border text-[11px] uppercase tracking-[0.1em] flex items-center gap-1.5 transition-colors ${
-                        activeBook?.id === b.id
-                          ? 'bg-[#1A1918] text-[#FAF8F4] border-[#1A1918]'
-                          : 'bg-white text-[#4E4A44] border-[#CFC9BC] hover:bg-[#EFEBE2]'
-                      }`}
-                    >
-                      {renderBookIcon(b.slug)}
-                      {b.title} ({b.pageCount})
-                    </button>
-                  ))}
+                {/* Hardcover Book Shelf Rail */}
+                <div className="px-5 pt-5 pb-0 bg-[#EFEBE2] border-b-[6px] border-[#C9C1B2]">
+                  <div className="flex items-end gap-3 overflow-x-auto pb-0">
+                    {books.map((b, idx) => {
+                      const clothColors = [
+                        'bg-[#1A1918] text-[#FAF8F4]',
+                        'bg-[#4A3531] text-[#FAF8F4]',
+                        'bg-[#2A3B34] text-[#FAF8F4]',
+                        'bg-[#2E3845] text-[#FAF8F4]',
+                        'bg-[#5D5246] text-[#FAF8F4]',
+                      ];
+                      const cloth = clothColors[idx % clothColors.length];
+                      const isActive = activeBook?.id === b.id;
+                      return (
+                        <button
+                          key={b.id}
+                          onClick={() => setSelectedBookId(b.id)}
+                          className={`group relative flex-shrink-0 w-[108px] transition-transform duration-200 text-left ${
+                            isActive ? '-translate-y-2.5' : 'hover:-translate-y-1.5'
+                          }`}
+                        >
+                          <div
+                            className={`${cloth} h-[132px] p-3 flex flex-col justify-between relative shadow-[4px_6px_14px_rgba(26,25,24,0.22)] border-l-[5px] border-black/30 ${
+                              isActive ? 'ring-1 ring-[#1A1918] ring-offset-2 ring-offset-[#EFEBE2]' : ''
+                            }`}
+                          >
+                            {/* Subtle cloth-bound horizontal foil bands */}
+                            <div className="flex items-start justify-between">
+                              <span className="opacity-75">{renderBookIcon(b.slug)}</span>
+                              {b.isDisplayBook && (
+                                <span className="text-[7px] uppercase tracking-[0.14em] px-1 py-0.5 bg-[#FAF8F4] text-[#1A1918] font-semibold">
+                                  Display
+                                </span>
+                              )}
+                            </div>
+
+                            <div>
+                              <p className="font-serif text-[13px] leading-tight line-clamp-2">{b.title}</p>
+                              <div className="mt-2 pt-1.5 border-t border-white/20 flex items-center justify-between text-[9px] uppercase tracking-[0.1em] opacity-75">
+                                <span>{b.pageCount}p</span>
+                                <span>{b.isPublic ? 'Pub' : 'Priv'}</span>
+                              </div>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                {/* Active Book Pages */}
+                {/* Open Active Volume View */}
                 {activeBook && (
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      {activeBook.description ? (
-                        <p className="text-xs text-[#6E6A63] italic font-serif truncate">{activeBook.description}</p>
-                      ) : (
-                        <span />
-                      )}
+                  <div className="p-5 space-y-4">
+                    <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#E6E1D7]">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-serif text-lg text-[#1A1918] truncate">{activeBook.title}</h3>
+                          <span className="text-[9px] uppercase tracking-[0.14em] text-[#787268]">
+                            {activeBook.pageCount} {activeBook.pageCount === 1 ? 'page' : 'pages'}
+                          </span>
+                        </div>
+                        {activeBook.description && (
+                          <p className="text-xs font-serif italic text-[#6E6A63] mt-0.5">{activeBook.description}</p>
+                        )}
+                      </div>
                       <button
                         onClick={() => handleSetDisplayBook(activeBook.id)}
-                        className={`flex-shrink-0 px-3 py-1 text-[10px] uppercase tracking-[0.12em] border transition-colors ${
+                        className={`flex-shrink-0 px-3 py-1.5 text-[9px] uppercase tracking-[0.14em] border transition-colors ${
                           activeBook.isDisplayBook
                             ? 'bg-[#1A1918] text-[#FAF8F4] border-[#1A1918]'
-                            : 'bg-white text-[#4E4A44] border-[#CFC9BC] hover:bg-[#EFEBE2]'
+                            : 'bg-white text-[#1A1918] border-[#CFC9BC] hover:bg-[#EFEBE2]'
                         }`}
                       >
-                        {activeBook.isDisplayBook ? 'Display Book' : 'Set as Display Book'}
+                        {activeBook.isDisplayBook ? 'Display Book' : 'Set Display'}
                       </button>
                     </div>
+
                     {activeBook.pages.length === 0 ? (
-                      <div className="text-center py-8 bg-amber-50/50 rounded-2xl border border-dashed border-amber-200">
-                        <p className="text-sm text-stone-500">No pages in {activeBook.title} yet.</p>
+                      <div className="py-10 text-center border border-dashed border-[#CFC9BC] bg-white/50">
+                        <BookOpen size={24} strokeWidth={1.3} className="mx-auto mb-2 text-[#8B8478]" />
+                        <p className="text-sm font-serif text-[#4E4A44]">This volume is still blank.</p>
                         <button
                           onClick={() => setShowUploadModal(true)}
-                          className="mt-3 px-4 py-2 rounded-full bg-amber-600 text-white text-xs font-semibold"
+                          className="mt-3 px-4 py-2 bg-[#1A1918] text-[#FAF8F4] text-[10px] uppercase tracking-[0.14em]"
                         >
                           Write First Page
                         </button>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-2 gap-3.5">
                         {activeBook.pages.map((p: any) => {
                           const cover = p.collagePhotos?.[0] || p.photoUrl;
                           return (
-                            <div
+                            <article
                               key={p.id}
-                              className="bg-white rounded-2xl border border-amber-200/80 overflow-hidden shadow-sm flex flex-col"
+                              className="bg-white border border-[#DDD7CB] shadow-sm overflow-hidden flex flex-col"
                             >
-                              <div className="relative aspect-[3/4] bg-stone-100">
+                              <div className="relative aspect-[3/4] bg-[#ECE8E0]">
                                 <img src={cover} alt={p.caption || 'Page'} className="w-full h-full object-cover" />
                                 <button
                                   onClick={() => handleTogglePageVisibility(p.id, p.isPublic)}
-                                  className={`absolute top-2 right-2 px-2 py-1 rounded-full text-[10px] font-semibold flex items-center gap-1 shadow ${
-                                    p.isPublic ? 'bg-emerald-600 text-white' : 'bg-stone-800 text-white'
-                                  }`}
+                                  className="absolute top-2 right-2 px-2 py-0.5 bg-[#FAF8F4]/95 border border-[#CFC9BC] text-[#1A1918] text-[9px] uppercase tracking-[0.12em] flex items-center gap-1 hover:bg-[#1A1918] hover:text-[#FAF8F4] transition-colors"
                                   title="Toggle Public / Private"
                                 >
-                                  {p.isPublic ? <Globe size={10} /> : <Lock size={10} />}
+                                  {p.isPublic ? <Globe size={9} /> : <Lock size={9} />}
                                   {p.isPublic ? 'Public' : 'Private'}
                                 </button>
-                                <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/55 text-white text-[10px]">
-                                  #{p.pageNumber}
+                                <span className="absolute bottom-2 left-2 px-1.5 py-0.5 bg-[#1A1918]/75 text-[#FAF8F4] text-[9px] uppercase tracking-[0.12em]">
+                                  p. {String(p.pageNumber || 1).padStart(2, '0')}
                                 </span>
                               </div>
-                              <div className="p-2.5">
-                                <p className="text-xs font-serif text-stone-800 truncate">
-                                  {p.caption || (p.pageType === 'daily' ? 'Daily Page' : 'Special Moment')}
+                              <div className="px-3 py-2.5 border-t border-[#EBE6DC]">
+                                <p className="text-[12px] font-serif text-[#1A1918] truncate">
+                                  {p.caption || (p.pageType === 'daily' ? 'Daily Page' : 'Moment')}
+                                </p>
+                                <p className="text-[9px] uppercase tracking-[0.12em] text-[#8B8478] mt-0.5">
+                                  {p.pageType === 'daily' ? 'Daily Page' : 'Moment'} · {p.mood || 'reflective'}
                                 </p>
                               </div>
-                            </div>
+                            </article>
                           );
                         })}
                       </div>
                     )}
                   </div>
                 )}
-              </div>
+              </section>
 
-              {/* Stats */}
-              <div className="grid grid-cols-3 gap-3">
-                <div className="bg-[#FFFDF8] border border-amber-200/80 rounded-2xl p-4 text-center shadow-sm">
-                  <div className="text-2xl font-serif font-bold text-stone-900">{books.length}</div>
-                  <div className="text-xs text-stone-500 mt-0.5">Books</div>
-                </div>
-                <div className="bg-[#FFFDF8] border border-amber-200/80 rounded-2xl p-4 text-center shadow-sm">
-                  <div className="text-2xl font-serif font-bold text-amber-700">{likes.length + superLikes.length}</div>
-                  <div className="text-xs text-stone-500 mt-0.5">Likes</div>
-                </div>
-                <div className="bg-[#FFFDF8] border border-amber-200/80 rounded-2xl p-4 text-center shadow-sm">
-                  <div className="text-2xl font-serif font-bold text-rose-600">{matchesCount}</div>
-                  <div className="text-xs text-stone-500 mt-0.5">Partners</div>
-                </div>
-              </div>
-
-              {/* Settings */}
-              <div className="bg-[#FFFDF8] border border-amber-200/90 rounded-3xl p-5 shadow-md space-y-3">
-                <h2 className="text-base font-serif font-bold text-stone-900">Settings</h2>
+              {/* Editorial Hairline Settings Ledger */}
+              <section className="bg-[#FAF8F4] border border-[#DDD7CB] divide-y divide-[#E6E1D7]">
                 <button
                   onClick={openEditProfile}
-                  className="w-full py-3 px-4 rounded-xl bg-amber-50 hover:bg-amber-100 text-stone-800 text-left text-sm font-medium transition-colors"
+                  className="w-full px-5 py-3.5 flex items-center justify-between text-left text-sm font-serif text-[#1A1918] hover:bg-[#EFEBE2] transition-colors"
                 >
-                  Edit Frontpage
+                  <span>Edit Frontpage</span>
+                  <ChevronRight size={15} className="text-[#787268]" />
                 </button>
                 <button
                   onClick={() => setActiveModal('privacy')}
-                  className="w-full py-3 px-4 rounded-xl bg-amber-50 hover:bg-amber-100 text-stone-800 text-left text-sm font-medium transition-colors"
+                  className="w-full px-5 py-3.5 flex items-center justify-between text-left text-sm font-serif text-[#1A1918] hover:bg-[#EFEBE2] transition-colors"
                 >
-                  Privacy Settings
+                  <span>Privacy Settings</span>
+                  <ChevronRight size={15} className="text-[#787268]" />
                 </button>
                 <button
                   onClick={() => setActiveModal('notifications')}
-                  className="w-full py-3 px-4 rounded-xl bg-amber-50 hover:bg-amber-100 text-stone-800 text-left text-sm font-medium transition-colors"
+                  className="w-full px-5 py-3.5 flex items-center justify-between text-left text-sm font-serif text-[#1A1918] hover:bg-[#EFEBE2] transition-colors"
                 >
-                  Notifications
+                  <span>Notifications</span>
+                  <ChevronRight size={15} className="text-[#787268]" />
                 </button>
                 <button
                   onClick={handleLogout}
-                  className="w-full py-3 px-4 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-medium text-left text-sm transition-colors"
+                  className="w-full px-5 py-3.5 flex items-center justify-between text-left text-sm font-serif text-[#7A2323] hover:bg-[#F5EBEB] transition-colors"
                 >
-                  Logout
+                  <span>Sign Out</span>
+                  <ChevronRight size={15} className="text-[#7A2323]/60" />
                 </button>
-              </div>
+              </section>
             </div>
           </div>
         )}
