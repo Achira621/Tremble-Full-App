@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react';
 import { Camera, ArrowRight, X, Loader } from 'lucide-react';
 import api from '../../services/api';
+import { compressImage } from '../../utils/compressImage';
 
 interface OnboardingProps {
   onComplete: (profile: UserProfile) => void;
@@ -47,8 +48,9 @@ export function Onboarding({ onComplete }: OnboardingProps) {
   const handlePhotoSelect = async (index: number, file: File) => {
     try {
       setUploading(true);
+      const compressed = await compressImage(file, { maxEdge: 1080, quality: 0.78 });
       const formData = new FormData();
-      formData.append('file', file);
+      formData.append('file', compressed, compressed.name);
 
       // Upload through our own content-addressed WebP media engine (no Cloudinary)
       const base = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');

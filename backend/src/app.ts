@@ -25,6 +25,7 @@ import { apiLimiter } from './middleware/ratelimit.middleware';
 import { logger } from './utils/logger';
 import { insforge, isLocalDb, isNeonDb } from './config/database'; // NEW db client
 import { storeNeonMedia, getNeonMedia, getNeonMediaStats } from './config/neonAdapter';
+import { isVercelBlobConfigured, storeVercelBlobMedia } from './config/blobAdapter';
 
 const app: Application = express();
 
@@ -103,6 +104,11 @@ app.post('/api/media/upload', mediaUpload.any(), async (req: Request, res: Respo
         const file = files && files.length > 0 ? files[0] : (req as any).file;
         if (!file || !file.buffer) {
             return res.status(400).json({ success: false, error: 'No image file provided' });
+        }
+
+        if (isVercelBlobConfigured()) {
+            const stored = await storeVercelBlobMedia(file.buffer);
+            return res.status(201).json({ success: true, data: stored });
         }
 
         if (isNeonDb) {

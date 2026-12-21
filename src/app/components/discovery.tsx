@@ -103,8 +103,28 @@ export function Discovery(_props: DiscoveryProps) {
 
   useEffect(() => {
     loadAll();
-    const timer = setInterval(loadBinData, 10000);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const start = () => {
+      if (timer) clearInterval(timer);
+      timer = setInterval(() => {
+        if (!document.hidden) loadBinData();
+      }, 15000);
+    };
+    const onVisibility = () => {
+      if (!document.hidden) {
+        loadBinData();
+        start();
+      } else if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+    start();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      if (timer) clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
   const loadBinData = async () => {

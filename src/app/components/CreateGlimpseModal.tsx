@@ -24,6 +24,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import api from '../../services/api';
 import { UndoStack } from '../../utils/undoStack';
+import { compressImage } from '../../utils/compressImage';
 
 interface BookOption {
   id: string;
@@ -272,6 +273,20 @@ export function CreateGlimpseModal({ onClose, onSuccess }: CreateGlimpseModalPro
   const [error, setError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
+  const localObjectUrlsRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    return () => {
+      for (const u of localObjectUrlsRef.current) {
+        try {
+          URL.revokeObjectURL(u);
+        } catch {
+          // ignore
+        }
+      }
+      localObjectUrlsRef.current = [];
+    };
+  }, []);
 
   // Active gesture refs
   const gestureRef = useRef<{
@@ -339,6 +354,8 @@ export function CreateGlimpseModal({ onClose, onSuccess }: CreateGlimpseModalPro
     []
   );
 
+  // Keep picked photos LOCAL in-browser while composing on the canvas.
+  // Only ONE flattened WebP is uploaded on Save Page (~75% storage saved!).
   const handleFilesSelected = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const maxPhotos = 6;
@@ -354,15 +371,16 @@ export function CreateGlimpseModal({ onClose, onSuccess }: CreateGlimpseModalPro
       const picked = Array.from(files).slice(0, remaining);
       const added: CanvasItem[] = [];
       for (let i = 0; i < picked.length; i++) {
-        const url = await uploadBlobToMediaEngine(picked[i], picked[i].name);
-        const aspect = await getImageAspect(url);
+        const localUrl = URL.createObjectURL(picked[i]);
+        localObjectUrlsRef.current.push(localUrl);
+        const aspect = await getImageAspect(localUrl);
         const count = photoItems.length + i;
         const offset = (count % 3) * 10 - 10;
         const rot = ((count % 2 === 0 ? -1 : 1) * (3 + (count % 4) * 2.5));
         added.push({
           id: `photo_${Date.now()}_${i}`,
           kind: 'photo',
-          src: url,
+          src: localUrl,
           aspect,
           x: 50 + offset,
           y: 44 + ((count % 2) * 10 - 5),
@@ -377,7 +395,7 @@ export function CreateGlimpseModal({ onClose, onSuccess }: CreateGlimpseModalPro
       setItems((prev) => [...prev, ...added]);
       setSelectedId(added[added.length - 1].id);
     } catch (e: any) {
-      setError(e?.message || 'Could not upload photo');
+      setError(e?.message || 'Could not load photo');
     } finally {
       setUploadingPhoto(false);
     }
@@ -853,16 +871,17 @@ export function CreateGlimpseModal({ onClose, onSuccess }: CreateGlimpseModalPro
     setSelectedId(null);
 
     try {
-      // Composite the Shuffles mood canvas into a single crisp WebP page image
-      let composedUrl = photoItems[0].src || '';
-      try {
-        const blob = await renderCanvasToBlob();
-        if (blob) {
-          composedUrl = await uploadBlobToMediaEngine(blob, `mood-canvas-${Date.now()}.webp`);
-        }
-      } catch {
-        // Fallback to first raw uploaded photo if canvas export fails
+      // Composite the Shuffles mood canvas into ONE single crisp WebP page image
+      const blob = await renderCanvasToBlob();
+      if (!blob) {
+        throw new Error('Could not render mood canvas');
       }
+      const compressed = await compressImage(blob, {
+        maxEdge: 1350,
+        quality: 0.8,
+        filename: `mood-canvas-${Date.now()}.webp`,
+      });
+      const composedUrl = await uploadBlobToMediaEngine(compressed, compressed.name);
 
       const formattedAnswers =
         pageType === 'daily'

@@ -160,16 +160,76 @@ export function Messages({ currentUserId }: MessagesProps) {
 
   useEffect(() => {
     loadSidebar();
-    const timer = setInterval(() => loadSidebar(true), 6000);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const start = () => {
+      if (timer) clearInterval(timer);
+      timer = setInterval(() => {
+        if (!document.hidden) loadSidebar(true);
+      }, 10000);
+    };
+    const onVisibility = () => {
+      if (!document.hidden) {
+        loadSidebar(true);
+        start();
+      } else if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+    start();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      if (timer) clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [loadSidebar]);
 
   useEffect(() => {
     if (!selectedUser) return;
     setOtherTyping(false);
     loadThread(selectedUser.id);
-    const timer = setInterval(() => loadThread(selectedUser.id, true), 2500);
-    return () => clearInterval(timer);
+
+    let lastActivityAt = Date.now();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+
+    const scheduleNext = () => {
+      if (cancelled || document.hidden) return;
+      const idleMs = Date.now() - lastActivityAt;
+      const delay = idleMs < 45_000 ? 2500 : idleMs < 120_000 ? 6000 : 12_000;
+      timer = setTimeout(async () => {
+        if (!cancelled && !document.hidden) {
+          await loadThread(selectedUser.id, true);
+        }
+        scheduleNext();
+      }, delay);
+    };
+
+    const onVisibility = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (!document.hidden && !cancelled) {
+        lastActivityAt = Date.now();
+        loadThread(selectedUser.id, true);
+        scheduleNext();
+      }
+    };
+
+    const onActivity = () => {
+      lastActivityAt = Date.now();
+    };
+
+    scheduleNext();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('keydown', onActivity, { passive: true });
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('keydown', onActivity);
+    };
   }, [selectedUser, loadThread]);
 
   useEffect(() => {

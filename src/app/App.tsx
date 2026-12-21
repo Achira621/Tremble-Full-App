@@ -29,6 +29,7 @@ import { PublicBooksModal } from './components/PublicBooksModal';
 import { BookReaderModal } from './components/BookReaderModal';
 import { TokenManager } from '../services/api';
 import api from '../services/api';
+import { compressImage } from '../utils/compressImage';
 
 type View = 'feed' | 'discover' | 'messages' | 'frontpage';
 
@@ -304,8 +305,9 @@ export default function App() {
     if (!userProfile || uploadingPhoto) return;
     setUploadingPhoto(true);
     try {
+      const compressed = await compressImage(file, { maxEdge: 1080, quality: 0.78 });
       const formData = new FormData();
-      formData.append('file', file);
+      formData.append('file', compressed, compressed.name);
       const base = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
       const uploadUrl =
         typeof window !== 'undefined' &&
@@ -456,7 +458,7 @@ export default function App() {
     <div className="h-dvh h-screen flex flex-col relative overflow-hidden bg-[#FBF6EE]">
       {/* Version Badge */}
       <div className="absolute top-2 left-2 z-[100] bg-[#1A1918]/75 text-[#FAF8F4] text-[9px] uppercase tracking-[0.12em] px-2 py-0.5 pointer-events-none">
-        v4.1
+        v4.2
       </div>
 
       {/* Own Book Reader Modal (3D swipe-to-turn pages) */}
