@@ -85,10 +85,13 @@ export function Discovery(_props: DiscoveryProps) {
   const [loading, setLoading] = useState(true);
   const [viewingUserId, setViewingUserId] = useState<string | null>(null);
 
-  // Paper Plane Bin (incoming partner requests + partner library directory)
+  // Paper Plane Bin (incoming partner requests + partner library directory + ISBN finder)
   const [binOpen, setBinOpen] = useState(false);
   const [incomingPlanes, setIncomingPlanes] = useState<IncomingPlane[]>([]);
   const [partners, setPartners] = useState<PartnerSummary[]>([]);
+  const [isbnQuery, setIsbnQuery] = useState('');
+  const [isbnError, setIsbnError] = useState('');
+  const [isbnSearching, setIsbnSearching] = useState(false);
 
   // Margin notes (comments) drawer
   const [activeNotePage, setActiveNotePage] = useState<PartnerPageItem | null>(null);
@@ -136,6 +139,26 @@ export function Discovery(_props: DiscoveryProps) {
       console.error('Failed to load partners feed:', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleFindByIsbn = async () => {
+    const q = isbnQuery.trim();
+    if (!q || isbnSearching) return;
+    setIsbnSearching(true);
+    setIsbnError('');
+    try {
+      const res = await api.books.lookupByIsbn(q);
+      if (res.success && res.data?.id) {
+        setIsbnQuery('');
+        setViewingUserId(res.data.id);
+      } else {
+        setIsbnError(res.error || 'ISBN not found');
+      }
+    } catch {
+      setIsbnError('ISBN lookup failed');
+    } finally {
+      setIsbnSearching(false);
     }
   };
 
@@ -527,6 +550,36 @@ export function Discovery(_props: DiscoveryProps) {
               </div>
 
               <div className="flex-1 overflow-y-auto divide-y divide-[#E6E1D7]">
+                {/* Section 0: Find a physical friend by Book ISBN */}
+                <div className="p-4 space-y-2 bg-[#F4F0E7]">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#787268]">
+                    Find by Book ISBN
+                  </p>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleFindByIsbn();
+                    }}
+                    className="flex gap-2"
+                  >
+                    <input
+                      type="text"
+                      value={isbnQuery}
+                      onChange={(e) => setIsbnQuery(e.target.value)}
+                      placeholder="978-T-XXXX-XXXX-X"
+                      className="flex-1 px-3 py-2 bg-white border border-[#CFC9BC] font-mono text-xs focus:outline-none focus:border-[#1A1918]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!isbnQuery.trim() || isbnSearching}
+                      className="px-3 py-2 bg-[#1A1918] text-[#FAF8F4] text-[10px] uppercase tracking-[0.12em] disabled:opacity-40"
+                    >
+                      {isbnSearching ? '...' : 'Open'}
+                    </button>
+                  </form>
+                  {isbnError && <p className="text-[11px] text-red-700">{isbnError}</p>}
+                </div>
+
                 {/* Section 1: Incoming Paper Planes */}
                 <div className="p-4 space-y-3">
                   <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#787268]">

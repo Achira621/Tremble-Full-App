@@ -545,6 +545,7 @@ class TrembleAPI {
         create: async (data: { title: string; emoji?: string; description?: string; isPublic?: boolean }): Promise<ApiResponse<any>> => { return this.request('/api/books', { method: 'POST', body: JSON.stringify(data) }); },
         getUserPublicBooks: async (userId: string): Promise<ApiResponse<{ frontpage: any; books: any[] }>> => { return this.request(`/api/books/user/${userId}`); },
         setDisplayBook: async (bookId: string): Promise<ApiResponse<any>> => { return this.request(`/api/books/display/${bookId}`, { method: 'PUT' }); },
+        lookupByIsbn: async (isbn: string): Promise<ApiResponse<any>> => { return this.request(`/api/books/isbn/${encodeURIComponent(isbn)}`); },
     };
 
     // Vibes

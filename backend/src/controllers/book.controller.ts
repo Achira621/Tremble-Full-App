@@ -27,6 +27,45 @@ export async function ensureDefaultBooks(userId: string) {
     return created || [];
 }
 
+export const lookupByIsbn = async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+        const raw = decodeURIComponent(String(req.params.isbn || '')).trim().toUpperCase();
+        const normalized = raw.replace(/^ISBN\s*/i, '');
+        if (!normalized) {
+            res.status(400).json({ success: false, error: 'ISBN is required' });
+            return;
+        }
+
+        const { data: user, error } = await insforge.database
+            .from('users')
+            .select('id, username, full_name, age, bio, profile_photo, photos, isbn')
+            .eq('isbn', normalized)
+            .single();
+
+        if (error || !user) {
+            res.status(404).json({ success: false, error: 'No book found for that ISBN' });
+            return;
+        }
+
+        res.status(200).json({
+            success: true,
+            data: {
+                id: user.id,
+                isbn: user.isbn,
+                username: user.username,
+                name: user.full_name || user.username,
+                age: user.age || 25,
+                bio: user.bio || '',
+                profilePhoto: user.profile_photo || null,
+                photos: Array.isArray(user.photos) ? user.photos : [],
+            },
+        });
+    } catch (error: any) {
+        logger.error('Lookup ISBN error:', error);
+        res.status(500).json({ success: false, error: error.message || 'ISBN lookup failed' });
+    }
+};
+
 export const setDisplayBook = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         const userId = req.user.id;

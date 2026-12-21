@@ -114,6 +114,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
           interests: profile.interests || [],
           photos: photos,
           vibeBadges: [] as string[],
+          isbn: (response.data.user as any).isbn || undefined,
         };
         onComplete(userData);
       } else {
@@ -192,6 +193,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
                         interests: Array.isArray(u.interests) ? u.interests : [],
                         photos: photoUrls,
                         vibeBadges: Array.isArray(u.vibeBadges) ? u.vibeBadges : [],
+                        isbn: u.isbn || undefined,
                       };
                       onComplete(userData);
                     } else {

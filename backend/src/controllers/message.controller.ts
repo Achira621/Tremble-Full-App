@@ -31,17 +31,58 @@ function formatUser(u: any) {
     };
 }
 
-// @desc    Get all people you can message (excludes self)
+// Helper: verify two users are accepted Partners (matches.status === 'matched')
+async function arePartners(userA: string, userB: string): Promise<boolean> {
+    const { data: m1 } = await insforge.database
+        .from('matches')
+        .select('id, status')
+        .eq('user1_id', userA)
+        .eq('user2_id', userB)
+        .eq('status', 'matched')
+        .single();
+    if (m1) return true;
+
+    const { data: m2 } = await insforge.database
+        .from('matches')
+        .select('id, status')
+        .eq('user1_id', userB)
+        .eq('user2_id', userA)
+        .eq('status', 'matched')
+        .single();
+    return Boolean(m2);
+}
+
+// @desc    Get accepted Partners you can message (partner-only chat!)
 // @route   GET /api/messages/people
 // @access  Private
 export const getPeople = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
         const myId = req.user.id;
+        const { data: matchRows, error: mErr } = await insforge.database
+            .from('matches')
+            .select('user1_id, user2_id')
+            .or(`user1_id.eq.${myId},user2_id.eq.${myId}`)
+            .eq('status', 'matched');
+
+        if (mErr) throw mErr;
+
+        const partnerIds = Array.from(
+            new Set(
+                (matchRows || [])
+                    .map((m: any) => (m.user1_id === myId ? m.user2_id : m.user1_id))
+                    .filter(Boolean)
+            )
+        );
+
+        if (partnerIds.length === 0) {
+            res.status(200).json({ success: true, data: [] });
+            return;
+        }
+
         const { data: users, error } = await insforge.database
             .from('users')
             .select('id, username, full_name, profile_photo, photos, age')
-            .neq('id', myId)
-            .limit(50);
+            .in('id', partnerIds);
 
         if (error) throw error;
 
@@ -50,8 +91,8 @@ export const getPeople = async (req: AuthRequest, res: Response): Promise<void> 
             data: (users || []).map(formatUser),
         });
     } catch (error: any) {
-        logger.error('Get message people error:', error);
-        res.status(500).json({ success: false, error: error.message || 'Failed to load people' });
+        logger.error('Get message partners error:', error);
+        res.status(500).json({ success: false, error: error.message || 'Failed to load partners' });
     }
 };
 
@@ -236,6 +277,16 @@ export const sendMessage = async (req: AuthRequest, res: Response): Promise<void
 
         if (!receiverId || (!content || !String(content).trim())) {
             res.status(400).json({ success: false, error: 'receiverId and content are required' });
+            return;
+        }
+
+        // Only accepted Partners can send messages to each other
+        const partnerOk = await arePartners(senderId, receiverId);
+        if (!partnerOk) {
+            res.status(403).json({
+                success: false,
+                error: 'You can only message accepted partners. Send a paper plane first.',
+            });
             return;
         }
 

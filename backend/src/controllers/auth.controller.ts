@@ -85,7 +85,10 @@ export const signup = async (req: AuthRequest, res: Response): Promise<void> => 
         const salt = await bcrypt.genSalt(10);
         const hashedPassword = await bcrypt.hash(password, salt);
 
-        // Create user
+        // Create user with a unique personal Book ISBN
+        const randomHex = () => Math.floor(Math.random() * 65536).toString(16).toUpperCase().padStart(4, '0');
+        const isbn = `978-T-${randomHex()}-${randomHex()}-${Math.floor(Math.random() * 10)}`;
+
         const { data: users, error: insertError } = await insforge.database
             .from('users')
             .insert([{
@@ -98,6 +101,7 @@ export const signup = async (req: AuthRequest, res: Response): Promise<void> => 
                 interests: interests || [],
                 photos: photos || [],
                 profile_photo: (photos && photos.length > 0) ? photos[0] : null,
+                isbn,
             }])
             .select();
 
@@ -134,6 +138,7 @@ export const signup = async (req: AuthRequest, res: Response): Promise<void> => 
                     photos: user.photos || [],
                     interests: user.interests || [],
                     vibeBadges: user.badges?.map((b: any) => b.name) || [],
+                    isbn: user.isbn || null,
                 },
                 token,
             },
@@ -207,6 +212,7 @@ export const login = async (req: AuthRequest, res: Response): Promise<void> => {
                     photos: user.photos || [],
                     profilePhoto: user.profile_photo,
                     vibeBadges: user.badges?.map((b: any) => b.name) || [],
+                    isbn: user.isbn || null,
                 },
                 token,
             },
@@ -271,6 +277,7 @@ export const getMe = async (req: AuthRequest, res: Response): Promise<void> => {
             photos: user.photos,
             interests: user.interests,
             vibeBadges: user.badges?.map((b: any) => b.name) || [],
+            isbn: user.isbn || null,
         };
 
         // Cache user data

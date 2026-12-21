@@ -14,12 +14,15 @@ import {
   Trash2,
   Globe,
   Lock,
+  Copy,
+  Share2,
 } from 'lucide-react';
 import { Onboarding, UserProfile } from './components/onboarding';
 import { Discovery } from './components/discovery';
 import { Feed } from './components/feed';
 import { Messages } from './components/messages';
 import { CreateGlimpseModal } from './components/CreateGlimpseModal';
+import { PublicBooksModal } from './components/PublicBooksModal';
 import { TokenManager } from '../services/api';
 import api from '../services/api';
 
@@ -59,6 +62,9 @@ export default function App() {
   const [matchesCount, setMatchesCount] = useState(0);
   const [books, setBooks] = useState<any[]>([]);
   const [selectedBookId, setSelectedBookId] = useState<string>('');
+  const [userIsbn, setUserIsbn] = useState<string>('');
+  const [copiedIsbn, setCopiedIsbn] = useState(false);
+  const [isbnUserId, setIsbnUserId] = useState<string | null>(null);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [feedRefreshKey, setFeedRefreshKey] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
@@ -129,6 +135,7 @@ export default function App() {
               photos: photoUrls,
               vibeBadges: Array.isArray(d.vibeBadges) ? d.vibeBadges : [],
             });
+            if (d.isbn) setUserIsbn(d.isbn);
             setHasCompletedOnboarding(true);
             fetchMatchesCount();
             fetchMyBooks();
@@ -187,8 +194,53 @@ export default function App() {
     }
   };
 
+  // Handle shareable ISBN links (?isbn=978-T-XXXX-XXXX-X) -> opens friend's Partner Library to send a paper plane instantly!
+  useEffect(() => {
+    if (!hasCompletedOnboarding) return;
+    const params = new URLSearchParams(window.location.search);
+    const isbnParam = params.get('isbn');
+    if (isbnParam) {
+      api.books.lookupByIsbn(isbnParam).then((res) => {
+        if (res.success && res.data?.id) {
+          setIsbnUserId(res.data.id);
+        }
+      });
+    }
+  }, [hasCompletedOnboarding]);
+
+  const handleCopyIsbn = async () => {
+    if (!userIsbn) return;
+    const shareUrl = `${window.location.origin}/?isbn=${encodeURIComponent(userIsbn)}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedIsbn(true);
+      setTimeout(() => setCopiedIsbn(false), 2000);
+    } catch {
+      prompt('Copy your ISBN link:', shareUrl);
+    }
+  };
+
+  const handleShareIsbn = async () => {
+    if (!userIsbn) return;
+    const shareUrl = `${window.location.origin}/?isbn=${encodeURIComponent(userIsbn)}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `${userProfile?.name || 'My'} Tremble Book`,
+          text: `Open my book (ISBN ${userIsbn}) and send me a paper plane on Tremble.`,
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // user cancelled or fallback to copy
+      }
+    }
+    handleCopyIsbn();
+  };
+
   const handleOnboardingComplete = (profile: UserProfile) => {
     setUserProfile(profile);
+    if ((profile as any).isbn) setUserIsbn((profile as any).isbn);
     setHasCompletedOnboarding(true);
     fetchMatchesCount();
     fetchMyBooks();
@@ -394,8 +446,13 @@ export default function App() {
     <div className="h-dvh h-screen flex flex-col relative overflow-hidden bg-[#FBF6EE]">
       {/* Version Badge */}
       <div className="absolute top-2 left-2 z-[100] bg-[#1A1918]/75 text-[#FAF8F4] text-[9px] uppercase tracking-[0.12em] px-2 py-0.5 pointer-events-none">
-        v3.2
+        v3.3
       </div>
+
+      {/* Shared ISBN Partner Library Modal */}
+      {isbnUserId && (
+        <PublicBooksModal userId={isbnUserId} onClose={() => setIsbnUserId(null)} />
+      )}
 
       {/* Two-Part Glimpse Studio (Daily Collage Page + Special Moment) */}
       {showUploadModal && (
@@ -606,6 +663,39 @@ export default function App() {
                       </p>
                     </div>
                   </div>
+
+                  {/* Frontpage Book ISBN & Scannable QR Card */}
+                  {userIsbn && (
+                    <div className="mb-5 bg-[#FAF8F4] border border-[#CFC9BC] p-3.5 flex items-center gap-3.5">
+                      <img
+                        src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=4&color=1A1918&bgcolor=FAF8F4&data=${encodeURIComponent(`${typeof window !== 'undefined' ? window.location.origin : 'https://tremble-full-app.vercel.app'}/?isbn=${userIsbn}`)}`}
+                        alt="Book ISBN QR Code"
+                        className="w-16 h-16 border border-[#DDD7CB] bg-[#FAF8F4] flex-shrink-0"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-[9px] uppercase tracking-[0.16em] text-[#787268]">Personal Book ISBN</p>
+                        <p className="font-mono text-xs sm:text-sm text-[#1A1918] font-semibold truncate mt-0.5">
+                          {userIsbn}
+                        </p>
+                        <div className="flex items-center gap-2 mt-2">
+                          <button
+                            onClick={handleCopyIsbn}
+                            className="h-7 px-2.5 border border-[#CFC9BC] bg-white text-[#1A1918] text-[9px] uppercase tracking-[0.12em] flex items-center gap-1 hover:bg-[#EAE5DA]"
+                          >
+                            {copiedIsbn ? <Check size={11} /> : <Copy size={11} />}
+                            {copiedIsbn ? 'Copied' : 'Copy Link'}
+                          </button>
+                          <button
+                            onClick={handleShareIsbn}
+                            className="h-7 px-2.5 bg-[#1A1918] text-[#FAF8F4] text-[9px] uppercase tracking-[0.12em] flex items-center gap-1 hover:bg-[#33312E]"
+                          >
+                            <Share2 size={11} />
+                            Share
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Interests */}
                   <div className="flex flex-wrap gap-2 mb-5">

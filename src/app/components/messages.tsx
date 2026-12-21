@@ -360,7 +360,7 @@ export function Messages({ currentUserId }: MessagesProps) {
           {otherPeople.length > 0 && (
             <div>
               <div className="px-5 pt-4 pb-1 text-[10px] font-semibold text-[#787268] uppercase tracking-[0.16em]">
-                Directory
+                Partners
               </div>
               {otherPeople.map((person) => (
                 <button
@@ -391,7 +391,8 @@ export function Messages({ currentUserId }: MessagesProps) {
           {incoming.length === 0 && conversations.length === 0 && otherPeople.length === 0 && (
             <div className="p-10 text-center text-[#787268]">
               <MessageCircle className="mx-auto mb-3 opacity-40" size={36} strokeWidth={1.4} />
-              <p className="text-sm font-serif">No conversations yet.</p>
+              <p className="text-sm font-serif">Only accepted partners can chat.</p>
+              <p className="text-xs text-[#8B8478] mt-1">Accept a paper plane in Discover’s Plane Bin or share your ISBN.</p>
             </div>
           )}
         </div>
