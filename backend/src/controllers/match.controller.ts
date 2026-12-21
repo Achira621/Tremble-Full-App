@@ -11,88 +11,185 @@ export const likeUser = async (req: AuthRequest, res: Response): Promise<void> =
         if (currentUserId === userId) {
             res.status(400).json({
                 success: false,
-                error: 'Cannot like yourself',
+                error: 'Cannot send a request to yourself',
             });
             return;
         }
 
-        const { data: matches, error: fetchError } = await insforge.database
+        // Check if I already sent a request to them
+        const { data: outgoing } = await insforge.database
             .from('matches')
             .select('*')
-            .or(`and(user1_id.eq.${currentUserId},user2_id.eq.${userId}),and(user1_id.eq.${userId},user2_id.eq.${currentUserId})`);
+            .eq('user1_id', currentUserId)
+            .eq('user2_id', userId)
+            .single();
 
-        if (fetchError) throw fetchError;
-        let match = matches && matches.length > 0 ? matches[0] : null;
-
-        if (!match) {
-            const { data: newMatches, error: createError } = await insforge.database
-                .from('matches')
-                .insert([{
-                    user1_id: currentUserId,
-                    user2_id: userId,
-                    user1_liked: true
-                }])
-                .select();
-                
-            if (createError) throw createError;
-            match = newMatches[0];
-
+        if (outgoing) {
             res.status(200).json({
                 success: true,
                 data: {
-                    matched: false,
-                    match,
+                    matched: outgoing.status === 'matched',
+                    status: outgoing.status,
+                    match: outgoing,
                 },
             });
-        } else {
-            let u1Liked = match.user1_liked;
-            let u2Liked = match.user2_liked;
-            let newStatus = match.status;
-            let matchedAt = match.matched_at;
+            return;
+        }
 
-            if (match.user1_id === currentUserId) {
-                u1Liked = true;
-            } else {
-                u2Liked = true;
-            }
+        // Check if THEY already sent a paper-plane request to me -> mutual match!
+        const { data: incoming } = await insforge.database
+            .from('matches')
+            .select('*')
+            .eq('user1_id', userId)
+            .eq('user2_id', currentUserId)
+            .single();
 
-            if (u1Liked && u2Liked) {
-                newStatus = 'matched';
-                matchedAt = new Date().toISOString();
-            }
-
-            const { data: updatedMatches, error: updateError } = await insforge.database
+        if (incoming) {
+            const matchedAt = new Date().toISOString();
+            const { data: updated, error: updateError } = await insforge.database
                 .from('matches')
-                .update({ user1_liked: u1Liked, user2_liked: u2Liked, status: newStatus, matched_at: matchedAt })
-                .eq('id', match.id)
-                .select();
+                .update({ status: 'matched', matched_at: matchedAt })
+                .eq('id', incoming.id)
+                .select()
+                .single();
 
             if (updateError) throw updateError;
-            match = updatedMatches[0];
 
-            if (match.status === 'matched') {
+            try {
                 await insforge.database.from('connections').insert([
                     { follower_id: currentUserId, following_id: userId, status: 'accepted' },
                     { follower_id: userId, following_id: currentUserId, status: 'accepted' }
                 ]);
-
-                logger.info(`New match: ${currentUserId} matched with ${userId}`);
+            } catch {
+                // ignore duplicate connection
             }
 
+            logger.info(`New match: ${currentUserId} accepted request from ${userId}`);
             res.status(200).json({
                 success: true,
-                data: {
-                    matched: match.status === 'matched',
-                    match,
-                },
+                data: { matched: true, status: 'matched', match: updated },
             });
+            return;
         }
+
+        // Otherwise create a new pending 2-sided friend request (user1 = sender, user2 = recipient)
+        const { data: newMatches, error: createError } = await insforge.database
+            .from('matches')
+            .insert([{
+                user1_id: currentUserId,
+                user2_id: userId,
+                status: 'pending',
+            }])
+            .select();
+
+        if (createError) throw createError;
+        const match = Array.isArray(newMatches) ? newMatches[0] : newMatches;
+
+        res.status(200).json({
+            success: true,
+            data: { matched: false, status: 'pending', match },
+        });
     } catch (error: any) {
         logger.error('Like user error:', error);
-        res.status(500).json({
-            success: false,
-            error: error.message || 'Failed to like user',
-        });
+        res.status(500).json({ success: false, error: error.message || 'Failed to send request' });
+    }
+};
+
+export const getIncomingRequests = async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+        const currentUserId = req.user.id;
+        const { data: rows, error } = await insforge.database
+            .from('matches')
+            .select('id, user1_id, status, created_at, sender:users!user1_id(id, username, full_name, profile_photo, photos, age, bio)')
+            .eq('user2_id', currentUserId)
+            .eq('status', 'pending')
+            .order('created_at', { ascending: false });
+
+        if (error) throw error;
+
+        const formatted = (rows || []).map((r: any) => ({
+            matchId: r.id,
+            createdAt: r.created_at,
+            user: r.sender
+                ? {
+                    id: r.sender.id,
+                    username: r.sender.username,
+                    name: r.sender.full_name || r.sender.username,
+                    profile_photo: r.sender.profile_photo,
+                    photos: r.sender.photos || [],
+                    age: r.sender.age || 25,
+                    bio: r.sender.bio || '',
+                }
+                : null,
+        })).filter((item: any) => Boolean(item.user));
+
+        res.status(200).json({ success: true, data: formatted });
+    } catch (error: any) {
+        logger.error('Get incoming requests error:', error);
+        res.status(500).json({ success: false, error: error.message || 'Failed to load incoming requests' });
+    }
+};
+
+export const acceptRequest = async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+        const currentUserId = req.user.id;
+        const { matchId } = req.params;
+
+        const { data: match, error: fetchError } = await insforge.database
+            .from('matches')
+            .select('*')
+            .eq('id', matchId)
+            .eq('user2_id', currentUserId)
+            .single();
+
+        if (fetchError || !match) {
+            res.status(404).json({ success: false, error: 'Request not found' });
+            return;
+        }
+
+        const matchedAt = new Date().toISOString();
+        const { data: updated, error: updateError } = await insforge.database
+            .from('matches')
+            .update({ status: 'matched', matched_at: matchedAt })
+            .eq('id', matchId)
+            .select()
+            .single();
+
+        if (updateError) throw updateError;
+
+        try {
+            await insforge.database.from('connections').insert([
+                { follower_id: currentUserId, following_id: match.user1_id, status: 'accepted' },
+                { follower_id: match.user1_id, following_id: currentUserId, status: 'accepted' },
+            ]);
+        } catch {
+            // ignore duplicate
+        }
+
+        res.status(200).json({ success: true, data: updated });
+    } catch (error: any) {
+        logger.error('Accept request error:', error);
+        res.status(500).json({ success: false, error: error.message || 'Failed to accept request' });
+    }
+};
+
+export const declineRequest = async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+        const currentUserId = req.user.id;
+        const { matchId } = req.params;
+
+        const { error } = await insforge.database
+            .from('matches')
+            .delete()
+            .eq('id', matchId)
+            .eq('user2_id', currentUserId);
+
+        if (error) throw error;
+
+        res.status(200).json({ success: true });
+    } catch (error: any) {
+        logger.error('Decline request error:', error);
+        res.status(500).json({ success: false, error: error.message || 'Failed to decline request' });
     }
 };
 

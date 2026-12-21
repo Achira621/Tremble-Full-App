@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Send, ArrowLeft, Loader, MessageCircle } from 'lucide-react';
+import { Send, ArrowLeft, Loader, MessageCircle, Check, X, Inbox } from 'lucide-react';
 import api, { Message } from '../../services/api';
 
 interface ChatUser {
@@ -16,6 +16,12 @@ interface ChatItem {
   user: ChatUser;
   lastMessage?: Message;
   unread: number;
+}
+
+interface IncomingRequest {
+  matchId: string;
+  createdAt: string;
+  user: ChatUser;
 }
 
 interface MessagesProps {
@@ -78,6 +84,7 @@ function mergeMessages(existing: Message[], incoming: Message[]): Message[] {
 }
 
 export function Messages({ currentUserId }: MessagesProps) {
+  const [incoming, setIncoming] = useState<IncomingRequest[]>([]);
   const [conversations, setConversations] = useState<ChatItem[]>([]);
   const [people, setPeople] = useState<ChatUser[]>([]);
   const [selectedUser, setSelectedUser] = useState<ChatUser | null>(null);
@@ -94,10 +101,15 @@ export function Messages({ currentUserId }: MessagesProps) {
   const loadSidebar = useCallback(async (silent = false) => {
     try {
       if (!silent) setLoading(true);
-      const [convRes, peopleRes] = await Promise.all([
+      const [convRes, peopleRes, incRes] = await Promise.all([
         api.messages.getConversations(),
         api.messages.getPeople(),
+        api.matches.getIncoming(),
       ]);
+
+      if (incRes.success && Array.isArray(incRes.data)) {
+        setIncoming(incRes.data);
+      }
 
       const convItems: ChatItem[] =
         convRes.success && Array.isArray(convRes.data)
@@ -119,37 +131,38 @@ export function Messages({ currentUserId }: MessagesProps) {
     }
   }, []);
 
-  const loadThread = useCallback(async (otherUserId: string, silent = false) => {
-    try {
-      if (!silent) {
-        const cached = loadCachedHistory(currentUserId, otherUserId);
-        if (cached.length > 0) setThread(cached);
-        else setLoadingThread(true);
+  const loadThread = useCallback(
+    async (otherUserId: string, silent = false) => {
+      try {
+        if (!silent) {
+          const cached = loadCachedHistory(currentUserId, otherUserId);
+          if (cached.length > 0) setThread(cached);
+          else setLoadingThread(true);
+        }
+        const res: any = await api.messages.getMessages(otherUserId);
+        if (res.success && Array.isArray(res.data)) {
+          setThread((prev) => {
+            const merged = mergeMessages(prev, res.data);
+            saveCachedHistory(currentUserId, otherUserId, merged);
+            return merged;
+          });
+          setOtherTyping(Boolean(res.otherUserTyping));
+        }
+      } catch (error) {
+        console.error('Failed to load messages:', error);
+      } finally {
+        if (!silent) setLoadingThread(false);
       }
-      const res: any = await api.messages.getMessages(otherUserId);
-      if (res.success && Array.isArray(res.data)) {
-        setThread((prev) => {
-          const merged = mergeMessages(prev, res.data);
-          saveCachedHistory(currentUserId, otherUserId, merged);
-          return merged;
-        });
-        setOtherTyping(Boolean(res.otherUserTyping));
-      }
-    } catch (error) {
-      console.error('Failed to load messages:', error);
-    } finally {
-      if (!silent) setLoadingThread(false);
-    }
-  }, [currentUserId]);
+    },
+    [currentUserId]
+  );
 
-  // Initial load + periodic refresh for live conversations list
   useEffect(() => {
     loadSidebar();
-    const timer = setInterval(() => loadSidebar(true), 8000);
+    const timer = setInterval(() => loadSidebar(true), 6000);
     return () => clearInterval(timer);
   }, [loadSidebar]);
 
-  // Load selected thread + poll every 2.5s for live delivery & typing indicator
   useEffect(() => {
     if (!selectedUser) return;
     setOtherTyping(false);
@@ -170,6 +183,28 @@ export function Messages({ currentUserId }: MessagesProps) {
     );
   };
 
+  const handleAcceptRequest = async (req: IncomingRequest) => {
+    setIncoming((prev) => prev.filter((r) => r.matchId !== req.matchId));
+    try {
+      const res = await api.matches.accept(req.matchId);
+      if (res.success) {
+        handleSelectUser(req.user);
+        loadSidebar(true);
+      }
+    } catch {
+      loadSidebar(true);
+    }
+  };
+
+  const handleDeclineRequest = async (req: IncomingRequest) => {
+    setIncoming((prev) => prev.filter((r) => r.matchId !== req.matchId));
+    try {
+      await api.matches.decline(req.matchId);
+    } catch {
+      loadSidebar(true);
+    }
+  };
+
   const handleInputChange = (value: string) => {
     setMessageText(value);
     if (!selectedUser) return;
@@ -186,7 +221,6 @@ export function Messages({ currentUserId }: MessagesProps) {
 
     setSending(true);
     setSendError('');
-
     try {
       const res = await api.messages.send(selectedUser.id, trimmed);
       if (res.success && res.data) {
@@ -210,8 +244,8 @@ export function Messages({ currentUserId }: MessagesProps) {
 
   if (loading) {
     return (
-      <div className="h-full flex items-center justify-center bg-gradient-to-br from-pink-50 via-purple-50 to-blue-50">
-        <Loader className="animate-spin text-purple-600" size={32} />
+      <div className="h-full flex items-center justify-center bg-[#F1EDE4]">
+        <Loader className="animate-spin text-[#1A1918]" size={26} />
       </div>
     );
   }
@@ -220,50 +254,101 @@ export function Messages({ currentUserId }: MessagesProps) {
   const otherPeople = people.filter((p) => !activeIds.has(p.id));
 
   return (
-    <div className="h-full flex bg-white">
-      {/* Left Sidebar: Active Conversations + People */}
-      <div className={`${selectedUser ? 'hidden md:flex' : 'flex'} w-full md:w-96 border-r border-gray-200 flex-col`}>
-        <div className="p-4 border-b border-gray-200">
-          <h1 className="text-2xl font-bold bg-gradient-to-r from-pink-600 to-purple-600 bg-clip-text text-transparent">
-            Messages
-          </h1>
+    <div className="h-full flex bg-[#FAF8F4] overflow-hidden">
+      {/* Left Sidebar: Incoming Paper Planes + Chats + People */}
+      <div
+        className={`${selectedUser ? 'hidden md:flex' : 'flex'} w-full md:w-96 border-r border-[#E6E1D7] flex-col bg-[#FAF8F4]`}
+      >
+        <div className="px-5 py-4 border-b border-[#E6E1D7] flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-serif text-[#1A1918] leading-none">Messages</h1>
+            <p className="text-[9px] uppercase tracking-[0.16em] text-[#787268] mt-1">
+              {incoming.length > 0 ? `${incoming.length} incoming request${incoming.length === 1 ? '' : 's'}` : 'Letters & notes'}
+            </p>
+          </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto">
+        {/* pb-28 ensures bottom floating pill nav never overlaps last item */}
+        <div className="flex-1 overflow-y-auto pb-28">
+          {/* Incoming Paper Plane Friend Requests (2-sided accept / decline) */}
+          {incoming.length > 0 && (
+            <div className="border-b border-[#DDD7CB] bg-[#F4F0E7]">
+              <div className="px-5 pt-3.5 pb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#1A1918]">
+                <Inbox size={12} />
+                Incoming Paper Planes ({incoming.length})
+              </div>
+              {incoming.map((req) => (
+                <div
+                  key={req.matchId}
+                  className="px-5 py-3 flex items-center gap-3 border-t border-[#E6E1D7]"
+                >
+                  <img
+                    src={getUserAvatar(req.user)}
+                    alt={getDisplayName(req.user)}
+                    className="w-11 h-11 rounded-full object-cover border border-[#CFC9BC] flex-shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <p className="font-serif text-sm text-[#1A1918] truncate">{getDisplayName(req.user)}</p>
+                    <p className="text-[10px] uppercase tracking-[0.1em] text-[#787268] truncate">
+                      Tore a page to connect
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <button
+                      onClick={() => handleAcceptRequest(req)}
+                      title="Accept request"
+                      className="h-8 px-2.5 bg-[#1A1918] text-[#FAF8F4] text-[10px] uppercase tracking-[0.1em] flex items-center gap-1 hover:bg-[#33312E]"
+                    >
+                      <Check size={12} />
+                      Accept
+                    </button>
+                    <button
+                      onClick={() => handleDeclineRequest(req)}
+                      title="Decline request"
+                      className="h-8 w-8 border border-[#CFC9BC] bg-white text-[#4E4A44] flex items-center justify-center hover:bg-[#EAE5DA]"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
           {conversations.length > 0 && (
             <div>
-              <div className="px-4 pt-3 pb-1 text-xs font-semibold text-gray-400 uppercase tracking-wide">
+              <div className="px-5 pt-4 pb-1 text-[10px] font-semibold text-[#787268] uppercase tracking-[0.16em]">
                 Chats
               </div>
               {conversations.map((conv) => (
                 <button
                   key={conv.user.id}
                   onClick={() => handleSelectUser(conv.user)}
-                  className={`w-full p-4 flex items-center gap-3 hover:bg-gray-50 transition-colors border-b border-gray-100 text-left ${
-                    selectedUser?.id === conv.user.id ? 'bg-purple-50' : ''
+                  className={`w-full px-5 py-3.5 flex items-center gap-3 hover:bg-[#F1EDE4] transition-colors border-b border-[#EBE6DC] text-left ${
+                    selectedUser?.id === conv.user.id ? 'bg-[#EDE8DD]' : ''
                   }`}
                 >
                   <img
                     src={getUserAvatar(conv.user)}
                     alt={getDisplayName(conv.user)}
-                    className="w-12 h-12 rounded-full object-cover flex-shrink-0"
+                    className="w-11 h-11 rounded-full object-cover border border-[#D4CEC2] flex-shrink-0"
                   />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-gray-900 truncate">
+                      <span className="font-serif text-[15px] text-[#1A1918] truncate">
                         {getDisplayName(conv.user)}
                       </span>
-                      <span className="text-[11px] text-gray-400 flex-shrink-0">
+                      <span className="text-[10px] text-[#787268] flex-shrink-0">
                         {formatTime(conv.lastMessage?.createdAt)}
                       </span>
                     </div>
-                    <p className="text-sm text-gray-500 truncate">
+                    <p className="text-xs text-[#6E6A63] truncate">
                       {conv.lastMessage?.senderId === currentUserId ? 'You: ' : ''}
                       {conv.lastMessage?.content || ''}
                     </p>
                   </div>
                   {conv.unread > 0 && (
-                    <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-pink-500 text-white text-xs font-bold flex items-center justify-center">
+                    <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#1A1918] text-[#FAF8F4] text-[10px] font-semibold flex items-center justify-center">
                       {conv.unread}
                     </span>
                   )}
@@ -274,28 +359,28 @@ export function Messages({ currentUserId }: MessagesProps) {
 
           {otherPeople.length > 0 && (
             <div>
-              <div className="px-4 pt-4 pb-1 text-xs font-semibold text-gray-400 uppercase tracking-wide">
-                People on Tremble
+              <div className="px-5 pt-4 pb-1 text-[10px] font-semibold text-[#787268] uppercase tracking-[0.16em]">
+                Directory
               </div>
               {otherPeople.map((person) => (
                 <button
                   key={person.id}
                   onClick={() => handleSelectUser(person)}
-                  className={`w-full p-4 flex items-center gap-3 hover:bg-gray-50 transition-colors border-b border-gray-100 text-left ${
-                    selectedUser?.id === person.id ? 'bg-purple-50' : ''
+                  className={`w-full px-5 py-3.5 flex items-center gap-3 hover:bg-[#F1EDE4] transition-colors border-b border-[#EBE6DC] text-left ${
+                    selectedUser?.id === person.id ? 'bg-[#EDE8DD]' : ''
                   }`}
                 >
                   <img
                     src={getUserAvatar(person)}
                     alt={getDisplayName(person)}
-                    className="w-12 h-12 rounded-full object-cover flex-shrink-0"
+                    className="w-11 h-11 rounded-full object-cover border border-[#D4CEC2] flex-shrink-0"
                   />
                   <div className="flex-1 min-w-0">
-                    <div className="font-semibold text-gray-900 truncate">
+                    <div className="font-serif text-[15px] text-[#1A1918] truncate">
                       {getDisplayName(person)}
                     </div>
-                    <div className="text-xs text-gray-500 truncate">
-                      @{person.username || 'user'} · Tap to say hi
+                    <div className="text-[10px] uppercase tracking-[0.1em] text-[#787268] truncate">
+                      @{person.username || 'user'}
                     </div>
                   </div>
                 </button>
@@ -303,82 +388,72 @@ export function Messages({ currentUserId }: MessagesProps) {
             </div>
           )}
 
-          {conversations.length === 0 && otherPeople.length === 0 && (
-            <div className="p-8 text-center text-gray-500">
-              <MessageCircle className="mx-auto mb-3 text-gray-300" size={40} />
-              <p>No people available to message yet.</p>
+          {incoming.length === 0 && conversations.length === 0 && otherPeople.length === 0 && (
+            <div className="p-10 text-center text-[#787268]">
+              <MessageCircle className="mx-auto mb-3 opacity-40" size={36} strokeWidth={1.4} />
+              <p className="text-sm font-serif">No conversations yet.</p>
             </div>
           )}
         </div>
       </div>
 
       {/* Right Pane: Active Chat Thread */}
-      <div className={`${selectedUser ? 'flex' : 'hidden md:flex'} flex-1 flex-col bg-gray-50`}>
+      <div className={`${selectedUser ? 'flex' : 'hidden md:flex'} flex-1 flex-col bg-[#F1EDE4] min-h-0`}>
         {!selectedUser ? (
-          <div className="flex-1 flex flex-col items-center justify-center text-gray-400 p-8 text-center">
-            <MessageCircle size={48} className="mb-3 opacity-40" />
-            <p className="text-lg font-medium text-gray-600">Select a conversation</p>
-            <p className="text-sm mt-1">Pick anyone from the list to send a real message.</p>
+          <div className="flex-1 flex flex-col items-center justify-center text-[#787268] p-8 text-center pb-28">
+            <MessageCircle size={36} strokeWidth={1.3} className="mb-3 opacity-40" />
+            <p className="text-lg font-serif text-[#1A1918]">Select a conversation</p>
+            <p className="text-xs mt-1">Accept an incoming paper plane or message anyone from the directory.</p>
           </div>
         ) : (
           <>
-            {/* Chat Header */}
-            <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-3">
+            <div className="bg-[#FAF8F4] border-b border-[#E6E1D7] px-4 py-3 flex items-center gap-3 shrink-0">
               <button
                 onClick={() => setSelectedUser(null)}
-                className="md:hidden p-2 -ml-2 rounded-full hover:bg-gray-100"
+                className="md:hidden p-1.5 -ml-1 text-[#1A1918] hover:bg-[#EBE6DC] rounded-full"
               >
                 <ArrowLeft size={20} />
               </button>
               <img
                 src={getUserAvatar(selectedUser)}
                 alt={getDisplayName(selectedUser)}
-                className="w-10 h-10 rounded-full object-cover"
+                className="w-9 h-9 rounded-full object-cover border border-[#CFC9BC]"
               />
               <div>
-                <h2 className="font-semibold text-gray-900">{getDisplayName(selectedUser)}</h2>
-                <p className="text-xs text-gray-500">
+                <h2 className="font-serif text-[16px] text-[#1A1918] leading-tight">{getDisplayName(selectedUser)}</h2>
+                <p className="text-[10px] uppercase tracking-[0.12em] text-[#787268]">
                   {otherTyping ? (
-                    <span className="text-purple-600 font-medium">typing...</span>
+                    <span className="text-[#1A1918] font-semibold">typing...</span>
                   ) : (
-                    `@${selectedUser.username || 'user'} · ${thread.length} saved`
+                    `@${selectedUser.username || 'user'} — ${thread.length} saved`
                   )}
                 </p>
               </div>
             </div>
 
-            {/* Messages Feed */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-2.5">
               {loadingThread ? (
                 <div className="flex justify-center py-8">
-                  <Loader className="animate-spin text-purple-500" size={24} />
+                  <Loader className="animate-spin text-[#1A1918]" size={22} />
                 </div>
               ) : thread.length === 0 ? (
-                <div className="text-center py-12 text-gray-400">
-                  <p>No messages yet with {getDisplayName(selectedUser)}.</p>
-                  <p className="text-sm mt-1">Say hello to start the conversation!</p>
+                <div className="text-center py-12 text-[#787268]">
+                  <p className="text-sm font-serif italic">No notes exchanged with {getDisplayName(selectedUser)} yet.</p>
                 </div>
               ) : (
                 thread.map((msg) => {
                   const isMine = msg.senderId === currentUserId;
                   return (
-                    <div
-                      key={msg.id || msg._id}
-                      className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}
-                    >
+                    <div key={msg.id || msg._id} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
                       <div
-                        className={`max-w-[75%] px-4 py-2.5 rounded-2xl shadow-sm ${
+                        className={`max-w-[78%] px-4 py-2.5 border ${
                           isMine
-                            ? 'bg-gradient-to-r from-pink-500 to-purple-600 text-white rounded-br-sm'
-                            : 'bg-white text-gray-900 border border-gray-100 rounded-bl-sm'
+                            ? 'bg-[#1A1918] text-[#FAF8F4] border-[#1A1918] rounded-2xl rounded-br-sm'
+                            : 'bg-[#FAF8F4] text-[#1A1918] border-[#DED9CF] rounded-2xl rounded-bl-sm'
                         }`}
                       >
-                        <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>
-                        <p
-                          className={`text-[10px] mt-1 ${
-                            isMine ? 'text-white/75 text-right' : 'text-gray-400'
-                          }`}
-                        >
+                        <p className="text-sm font-serif whitespace-pre-wrap break-words">{msg.content}</p>
+                        <p className={`text-[9px] uppercase tracking-[0.08em] mt-1 ${isMine ? 'text-[#A6A096] text-right' : 'text-[#8B8478]'}`}>
                           {formatTime(msg.createdAt)}
                         </p>
                       </div>
@@ -386,44 +461,45 @@ export function Messages({ currentUserId }: MessagesProps) {
                   );
                 })
               )}
+
               {otherTyping && (
                 <div className="flex justify-start">
-                  <div className="bg-white border border-gray-100 rounded-2xl rounded-bl-sm px-4 py-2.5 shadow-sm flex items-center gap-1.5">
-                    <span className="text-xs text-gray-500 mr-1">{getDisplayName(selectedUser)} is typing</span>
-                    <span className="w-1.5 h-1.5 bg-purple-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-                    <span className="w-1.5 h-1.5 bg-purple-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-                    <span className="w-1.5 h-1.5 bg-purple-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+                  <div className="bg-[#FAF8F4] border border-[#DED9CF] rounded-2xl rounded-bl-sm px-4 py-2 flex items-center gap-1.5">
+                    <span className="text-[11px] font-serif italic text-[#6E6A63] mr-1">
+                      {getDisplayName(selectedUser)} is writing
+                    </span>
+                    <span className="w-1 h-1 bg-[#1A1918] rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
+                    <span className="w-1 h-1 bg-[#1A1918] rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
+                    <span className="w-1 h-1 bg-[#1A1918] rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
                   </div>
                 </div>
               )}
               <div ref={messagesEndRef} />
             </div>
 
-            {/* Input Bar */}
-            <div className="bg-white border-t border-gray-200 p-3">
-              {sendError && (
-                <p className="text-xs text-red-500 mb-2 px-1">{sendError}</p>
-              )}
+            {/* Message Input Bar — pb-24 lifts it cleanly ABOVE the floating pill nav bar */}
+            <div className="shrink-0 bg-[#FAF8F4] border-t border-[#E6E1D7] px-3 pt-3 pb-24">
+              {sendError && <p className="text-xs text-red-700 mb-2 px-1">{sendError}</p>}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   handleSendMessage();
                 }}
-                className="flex items-center gap-2"
+                className="flex items-center gap-2 max-w-2xl mx-auto"
               >
                 <input
                   type="text"
                   value={messageText}
                   onChange={(e) => handleInputChange(e.target.value)}
-                  placeholder={`Message ${getDisplayName(selectedUser)}...`}
-                  className="flex-1 px-4 py-2.5 rounded-full bg-gray-100 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
+                  placeholder={`Write to ${getDisplayName(selectedUser)}...`}
+                  className="flex-1 px-4 py-2.5 rounded-full bg-white border border-[#CFC9BC] text-sm font-serif focus:outline-none focus:border-[#1A1918]"
                 />
                 <button
                   type="submit"
                   disabled={!messageText.trim() || sending}
-                  className="w-10 h-10 rounded-full bg-gradient-to-r from-pink-500 to-purple-600 text-white flex items-center justify-center disabled:opacity-40 hover:scale-105 transition-transform"
+                  className="w-10 h-10 rounded-full bg-[#1A1918] text-[#FAF8F4] flex items-center justify-center disabled:opacity-40 hover:bg-[#33312E] transition-colors flex-shrink-0"
                 >
-                  {sending ? <Loader className="animate-spin" size={18} /> : <Send size={18} />}
+                  {sending ? <Loader className="animate-spin" size={16} /> : <Send size={16} />}
                 </button>
               </form>
             </div>

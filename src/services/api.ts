@@ -398,6 +398,9 @@ class TrembleAPI {
         getMatches: async (): Promise<ApiResponse<Array<{ matchId: string; user: UserProfile; matchedAt: string }>>> => {
             return this.request('/api/matches/matches');
         },
+        getIncoming: async (): Promise<ApiResponse<any[]>> => { return this.request('/api/matches/incoming'); },
+        accept: async (matchId: string): Promise<ApiResponse<any>> => { return this.request(`/api/matches/accept/${matchId}`, { method: 'POST' }); },
+        decline: async (matchId: string): Promise<ApiResponse<any>> => { return this.request(`/api/matches/decline/${matchId}`, { method: 'POST' }); },
     };
 
     // Messages
