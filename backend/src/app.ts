@@ -50,6 +50,8 @@ const corsOptions = {
             allowedOrigins.length === 0 ||
             allowedOrigins.includes(origin) ||
             /^https:\/\/tremble.*\.vercel\.app$/i.test(origin) ||
+            /^https?:\/\/(www\.)?tremble\.work\.gd$/i.test(origin) ||
+            /^https:\/\/achira621\.github\.io$/i.test(origin) ||
             /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
         ) {
             return cb(null, true);

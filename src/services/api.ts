@@ -209,7 +209,12 @@ class TrembleAPI {
 
             console.log('API Response status:', response.status);
 
-            const data = await response.json();
+            const rawText = await response.text();
+            const cleanBase = this.baseUrl ? this.baseUrl.replace(/\/$/, '') : '';
+            const normalizedText = cleanBase
+                ? rawText.replace(/"\/api\/media\//g, `"${cleanBase}/api/media/`)
+                : rawText;
+            const data = normalizedText ? JSON.parse(normalizedText) : {};
             
             if (!response.ok) {
                 return {
