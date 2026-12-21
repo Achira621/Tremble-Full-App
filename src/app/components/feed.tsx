@@ -4,7 +4,6 @@ import {
   MessageSquare,
   RotateCcw,
   BookOpen,
-  ChevronRight,
   Scissors,
   Loader,
   RefreshCw,
@@ -66,6 +65,9 @@ export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps)
   const [postingComment, setPostingComment] = useState(false);
 
   const historyRef = useRef(new UndoStack<GlimpsePost>(60));
+  const swipeStartXRef = useRef<number | null>(null);
+  const swipeMovedRef = useRef(false);
+  const [swipeOffset, setSwipeOffset] = useState(0);
 
   useEffect(() => {
     loadPages();
@@ -97,6 +99,7 @@ export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps)
   const handleTurnPage = () => {
     if (!current || animState !== 'idle') return;
     setNotesOpen(false);
+    setSwipeOffset(0);
     setAnimState('flipping');
     setTimeout(() => {
       historyRef.current.push(current);
@@ -112,10 +115,42 @@ export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps)
     const prevPage = historyRef.current.pop();
     if (!prevPage) return;
     setNotesOpen(false);
+    setSwipeOffset(0);
     setUndoCount(historyRef.current.size);
     setPages((prev) => [prevPage, ...prev]);
     setAnimState('unflipping');
     setTimeout(() => setAnimState('idle'), 460);
+  };
+
+  // Swipe gestures on the physical sheet (left = turn next, right = turn back)
+  const onPagePointerDown = (e: React.PointerEvent) => {
+    if (animState !== 'idle') return;
+    swipeStartXRef.current = e.clientX;
+    swipeMovedRef.current = false;
+  };
+
+  const onPagePointerMove = (e: React.PointerEvent) => {
+    if (swipeStartXRef.current === null || animState !== 'idle') return;
+    const dx = e.clientX - swipeStartXRef.current;
+    if (Math.abs(dx) > 10) swipeMovedRef.current = true;
+    if (dx > 0 && undoCount === 0) {
+      setSwipeOffset(dx * 0.18);
+    } else {
+      setSwipeOffset(dx);
+    }
+  };
+
+  const onPagePointerUp = () => {
+    if (swipeStartXRef.current === null) return;
+    const dx = swipeOffset;
+    swipeStartXRef.current = null;
+    if (dx < -55) {
+      handleTurnPage();
+    } else if (dx > 55 && undoCount > 0) {
+      handleUndoTurn();
+    } else {
+      setSwipeOffset(0);
+    }
   };
 
   // Keep (bookmark / like the page in Postgres)
@@ -215,8 +250,8 @@ export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps)
     if (imgs.length === 0) return null;
     if (imgs.length === 1) {
       return (
-        <div className="w-full h-full bg-[#ECE8E0] overflow-hidden">
-          <img src={imgs[0]} alt="Page photograph" className="w-full h-full object-cover" />
+        <div className="w-full h-full bg-[#F1EDE4] overflow-hidden flex items-center justify-center">
+          <img src={imgs[0]} alt="Page photograph" draggable={false} className="w-full h-full object-contain" />
         </div>
       );
     }
@@ -260,7 +295,9 @@ export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps)
           <button
             type="button"
             disabled={!interactive}
-            onClick={() => interactive && setViewingUserId(authorId)}
+            onClick={() => {
+            if (interactive && !swipeMovedRef.current) setViewingUserId(authorId);
+          }}
             className="flex items-center gap-2.5 min-w-0 text-left group"
           >
             <img
@@ -294,7 +331,9 @@ export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps)
         <button
           type="button"
           disabled={!interactive}
-          onClick={() => interactive && setViewingUserId(authorId)}
+          onClick={() => {
+            if (interactive && !swipeMovedRef.current) setViewingUserId(authorId);
+          }}
           className="relative flex-1 min-h-0 w-full overflow-hidden border-b border-[#E6E1D7] group"
           title="Open their public books"
         >
@@ -438,10 +477,14 @@ export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps)
           </div>
         ) : (
           <div className="w-full max-w-[390px] flex flex-col items-center gap-3.5 h-full max-h-[600px]">
-            {/* 3D Page Container */}
+            {/* 3D Page Container — swipe left/right to turn pages */}
             <div
-              className="relative w-full flex-1 min-h-0"
+              className="relative w-full flex-1 min-h-0 touch-pan-y cursor-grab active:cursor-grabbing"
               style={{ perspective: '1800px' }}
+              onPointerDown={onPagePointerDown}
+              onPointerMove={onPagePointerMove}
+              onPointerUp={onPagePointerUp}
+              onPointerCancel={onPagePointerUp}
             >
               {/* Physical stacked paper edges behind the book */}
               <div className="absolute inset-0 translate-x-[7px] translate-y-[7px] bg-[#E5DFD3] border border-[#D1CABD] rounded-r-lg pointer-events-none" />
@@ -485,8 +528,8 @@ export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps)
                             opacity: 0.92,
                           }
                         : {
-                            rotateY: 0,
-                            x: 0,
+                            rotateY: Math.max(-28, Math.min(28, swipeOffset * 0.14)),
+                            x: swipeOffset * 0.22,
                             y: 0,
                             rotate: 0,
                             scale: 1,
@@ -500,6 +543,8 @@ export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps)
                         ? { duration: 0.44, ease: [0.22, 1, 0.36, 1] }
                         : animState === 'tearing'
                         ? { duration: 0.34, ease: 'easeOut' }
+                        : swipeStartXRef.current !== null
+                        ? { duration: 0 }
                         : { duration: 0.28 }
                     }
                   >
@@ -605,24 +650,17 @@ export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps)
                   onClick={handleTearAndThrow}
                   disabled={animState !== 'idle'}
                   title="Tear page and throw as a paper plane friend request"
-                  className="h-10 px-3.5 bg-[#1A1918] text-[#FAF8F4] text-[10px] uppercase tracking-[0.12em] flex items-center gap-1.5 hover:bg-[#33312E] disabled:opacity-40 transition-colors"
+                  className="h-10 px-4 bg-[#1A1918] text-[#FAF8F4] text-[10px] uppercase tracking-[0.12em] flex items-center gap-1.5 hover:bg-[#33312E] disabled:opacity-40 transition-colors"
                 >
                   <Scissors size={14} />
                   Tear & Send
                 </motion.button>
-
-                <motion.button
-                  whileTap={{ scale: 0.94, x: 3 }}
-                  onClick={handleTurnPage}
-                  disabled={animState !== 'idle'}
-                  title="Turn to next page"
-                  className="h-10 px-3.5 border border-[#1A1918] bg-[#FAF8F4] text-[#1A1918] text-[10px] uppercase tracking-[0.12em] flex items-center gap-1 hover:bg-[#E7E2D7] disabled:opacity-40 transition-colors"
-                >
-                  Turn
-                  <ChevronRight size={14} />
-                </motion.button>
               </div>
             </div>
+
+            <p className="text-[9px] uppercase tracking-[0.18em] text-[#8B8478] text-center -mt-1.5">
+              Swipe page left to turn{undoCount > 0 ? ' · right to go back' : ''}
+            </p>
           </div>
         )}
       </main>

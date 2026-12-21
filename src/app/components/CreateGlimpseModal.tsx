@@ -723,29 +723,32 @@ export function CreateGlimpseModal({ onClose, onSuccess }: CreateGlimpseModalPro
         try {
           const img = await loadHtmlImage(item.src);
           const aspect = item.aspect || 0.8;
-          const baseW = 540 * item.scale;
+          const previewW = canvasRef.current?.getBoundingClientRect().width || 400;
+          const ratio = EXPORT_W / Math.max(240, previewW);
+          const baseW = 170 * ratio * item.scale;
           const baseH = baseW / aspect;
           const frame = item.frame || 'clean';
 
           // Soft archival drop shadow
           ctx.shadowColor = 'rgba(26,25,24,0.22)';
-          ctx.shadowBlur = 32;
+          ctx.shadowBlur = 12 * ratio;
           ctx.shadowOffsetX = 0;
-          ctx.shadowOffsetY = 14;
+          ctx.shadowOffsetY = 5 * ratio;
 
           if (frame === 'polaroid') {
-            const pad = 26;
-            const bottomPad = 88;
+            const pad = 8 * ratio * item.scale;
+            const bottomPad = 24 * ratio * item.scale;
             ctx.fillStyle = '#FFFFFF';
             ctx.fillRect(-baseW / 2 - pad, -baseH / 2 - pad, baseW + pad * 2, baseH + pad + bottomPad);
             ctx.shadowColor = 'transparent';
             ctx.drawImage(img, -baseW / 2, -baseH / 2, baseW, baseH);
             ctx.strokeStyle = 'rgba(26,25,24,0.08)';
-            ctx.lineWidth = 2;
+            ctx.lineWidth = Math.max(1, 0.75 * ratio);
             ctx.strokeRect(-baseW / 2 - pad, -baseH / 2 - pad, baseW + pad * 2, baseH + pad + bottomPad);
           } else if (frame === 'torn') {
+            const pad = 6 * ratio * item.scale;
             ctx.save();
-            drawDecklePath(ctx, -baseW / 2 - 14, -baseH / 2 - 14, baseW + 28, baseH + 28);
+            drawDecklePath(ctx, -baseW / 2 - pad, -baseH / 2 - pad, baseW + pad * 2, baseH + pad * 2);
             ctx.fillStyle = '#FAF8F4';
             ctx.fill();
             ctx.shadowColor = 'transparent';
@@ -765,24 +768,28 @@ export function CreateGlimpseModal({ onClose, onSuccess }: CreateGlimpseModalPro
             ctx.drawImage(img, -baseW / 2, -baseH / 2, baseW, baseH);
             ctx.shadowColor = 'transparent';
             ctx.strokeStyle = 'rgba(26,25,24,0.12)';
-            ctx.lineWidth = 2;
+            ctx.lineWidth = Math.max(1, 0.75 * ratio);
             ctx.strokeRect(-baseW / 2, -baseH / 2, baseW, baseH);
           }
 
           // Optional translucent masking tape strip
           if (item.tape) {
             ctx.shadowColor = 'rgba(26,25,24,0.1)';
-            ctx.shadowBlur = 8;
+            ctx.shadowBlur = 3 * ratio;
             ctx.fillStyle = 'rgba(232,223,200,0.82)';
-            const tapeY = frame === 'polaroid' ? -baseH / 2 - 42 : -baseH / 2 - 18;
-            ctx.fillRect(-58, tapeY, 116, 34);
+            const tapeW = 40 * ratio * item.scale;
+            const tapeH = 16 * ratio * item.scale;
+            const tapeY = frame === 'polaroid' ? -baseH / 2 - 16 * ratio * item.scale : -baseH / 2 - 8 * ratio * item.scale;
+            ctx.fillRect(-tapeW / 2, tapeY, tapeW, tapeH);
           }
         } catch {
           // skip failed image cleanly
         }
       } else if (item.kind === 'note' && item.text) {
-        const fontSize = Math.round(36 * item.scale);
-        const maxW = Math.round(520 * item.scale);
+        const previewW = canvasRef.current?.getBoundingClientRect().width || 400;
+        const ratio = EXPORT_W / Math.max(240, previewW);
+        const fontSize = Math.round((item.noteStyle === 'mono' ? 11 : 14) * ratio * item.scale);
+        const maxW = Math.round(156 * ratio * item.scale);
         const fontFamily =
           item.noteStyle === 'mono'
             ? `${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`
@@ -793,29 +800,32 @@ export function CreateGlimpseModal({ onClose, onSuccess }: CreateGlimpseModalPro
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
 
-        const lines = wrapCanvasText(ctx, item.text, maxW);
-        const lineH = fontSize * 1.32;
-        const padX = 36 * item.scale;
-        const padY = 24 * item.scale;
-        const boxW = Math.min(maxW + padX * 2, Math.max(180, Math.max(...lines.map((l) => ctx.measureText(l).width)) + padX * 2));
+        const displayText = item.noteStyle === 'mono' ? item.text.toUpperCase() : item.text;
+        const lines = wrapCanvasText(ctx, displayText, maxW);
+        const lineH = fontSize * 1.35;
+        const padX = 12 * ratio * item.scale;
+        const padY = 8 * ratio * item.scale;
+        const boxW = Math.min(maxW + padX * 2, Math.max(60 * ratio * item.scale, Math.max(...lines.map((l) => ctx.measureText(l).width)) + padX * 2));
         const boxH = lines.length * lineH + padY * 2;
 
         const bg = item.noteBg || 'paper';
         if (bg !== 'none') {
           ctx.shadowColor = 'rgba(26,25,24,0.18)';
-          ctx.shadowBlur = 22;
-          ctx.shadowOffsetY = 8;
+          ctx.shadowBlur = 8 * ratio;
+          ctx.shadowOffsetY = 3 * ratio;
           ctx.fillStyle = bg === 'ink' ? '#1A1918' : bg === 'kraft' ? '#DECFAF' : '#FFFFFF';
           ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
           ctx.shadowColor = 'transparent';
           ctx.strokeStyle = bg === 'ink' ? '#33312E' : '#CFC9BC';
-          ctx.lineWidth = 2;
+          ctx.lineWidth = Math.max(1, 0.8 * ratio);
           ctx.strokeRect(-boxW / 2, -boxH / 2, boxW, boxH);
         }
 
         if (item.tape && bg !== 'none') {
           ctx.fillStyle = 'rgba(232,223,200,0.82)';
-          ctx.fillRect(-44, -boxH / 2 - 14, 88, 26);
+          const tw = 40 * ratio * item.scale;
+          const th = 16 * ratio * item.scale;
+          ctx.fillRect(-tw / 2, -boxH / 2 - th * 0.65, tw, th);
         }
 
         ctx.fillStyle = bg === 'ink' ? '#FAF8F4' : bg === 'none' ? paper.ink : '#1A1918';
@@ -1037,23 +1047,12 @@ export function CreateGlimpseModal({ onClose, onSuccess }: CreateGlimpseModalPro
             const isSelected = item.id === selectedId;
             const frame = item.frame || 'clean';
             return (
-              <motion.div
+              <div
                 key={item.id}
-                layout={false}
-                animate={{
-                  left: `${item.x}%`,
-                  top: `${item.y}%`,
-                  rotate: item.rotation,
-                  scale: item.scale,
-                }}
-                transition={{
-                  type: 'spring',
-                  stiffness: gestureRef.current ? 900 : 300,
-                  damping: gestureRef.current ? 60 : 24,
-                  mass: 0.4,
-                }}
                 style={{
                   position: 'absolute',
+                  left: `${item.x}%`,
+                  top: `${item.y}%`,
                   transform: 'translate(-50%, -50%)',
                   zIndex: item.zIndex,
                   cursor: 'grab',
@@ -1070,6 +1069,20 @@ export function CreateGlimpseModal({ onClose, onSuccess }: CreateGlimpseModalPro
                   }
                 }}
               >
+                <motion.div
+                  animate={{
+                    rotate: item.rotation,
+                    scale: item.scale,
+                  }}
+                  transition={{
+                    type: 'spring',
+                    stiffness: gestureRef.current ? 900 : 300,
+                    damping: gestureRef.current ? 60 : 24,
+                    mass: 0.4,
+                  }}
+                  style={{ transformOrigin: 'center center' }}
+                  className="relative"
+                >
                 {item.kind === 'photo' && item.src && (
                   <div
                     className={`relative ${
@@ -1140,7 +1153,8 @@ export function CreateGlimpseModal({ onClose, onSuccess }: CreateGlimpseModalPro
                     </div>
                   </>
                 )}
-              </motion.div>
+                </motion.div>
+              </div>
             );
           })}
         </motion.div>

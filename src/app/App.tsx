@@ -26,6 +26,7 @@ import { Feed } from './components/feed';
 import { Messages } from './components/messages';
 import { CreateGlimpseModal } from './components/CreateGlimpseModal';
 import { PublicBooksModal } from './components/PublicBooksModal';
+import { BookReaderModal } from './components/BookReaderModal';
 import { TokenManager } from '../services/api';
 import api from '../services/api';
 
@@ -68,6 +69,7 @@ export default function App() {
   const [userIsbn, setUserIsbn] = useState<string>('');
   const [copiedIsbn, setCopiedIsbn] = useState(false);
   const [isbnUserId, setIsbnUserId] = useState<string | null>(null);
+  const [readingBook, setReadingBook] = useState<{ bookId: string; initialIndex: number } | null>(null);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [feedRefreshKey, setFeedRefreshKey] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
@@ -171,6 +173,11 @@ export default function App() {
     window.history.pushState({ trembleView: currentView }, '', window.location.href);
 
     const handlePopState = () => {
+      if (readingBook) {
+        setReadingBook(null);
+        window.history.pushState({ trembleView: currentView }, '', window.location.href);
+        return;
+      }
       if (showUploadModal) {
         setShowUploadModal(false);
         window.history.pushState({ trembleView: currentView }, '', window.location.href);
@@ -187,7 +194,7 @@ export default function App() {
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [hasCompletedOnboarding, currentView, showUploadModal, activeModal]);
+  }, [hasCompletedOnboarding, currentView, showUploadModal, activeModal, readingBook]);
 
   const navigateToView = (view: View) => {
     if (view === currentView) return;
@@ -449,8 +456,24 @@ export default function App() {
     <div className="h-dvh h-screen flex flex-col relative overflow-hidden bg-[#FBF6EE]">
       {/* Version Badge */}
       <div className="absolute top-2 left-2 z-[100] bg-[#1A1918]/75 text-[#FAF8F4] text-[9px] uppercase tracking-[0.12em] px-2 py-0.5 pointer-events-none">
-        v4.0
+        v4.1
       </div>
+
+      {/* Own Book Reader Modal (3D swipe-to-turn pages) */}
+      <AnimatePresence>
+        {readingBook && (() => {
+          const targetBook = books.find((b) => b.id === readingBook.bookId);
+          if (!targetBook) return null;
+          return (
+            <BookReaderModal
+              book={targetBook}
+              initialIndex={readingBook.initialIndex}
+              onClose={() => setReadingBook(null)}
+              onToggleVisibility={handleTogglePageVisibility}
+            />
+          );
+        })()}
+      </AnimatePresence>
 
       {/* Shared ISBN Partner Library Modal */}
       {isbnUserId && (
@@ -929,16 +952,27 @@ export default function App() {
                           <p className="text-xs font-serif italic text-[#6E6A63] mt-0.5">{activeBook.description}</p>
                         )}
                       </div>
-                      <button
-                        onClick={() => handleSetDisplayBook(activeBook.id)}
-                        className={`flex-shrink-0 px-3 py-1.5 text-[9px] uppercase tracking-[0.14em] border transition-colors ${
-                          activeBook.isDisplayBook
-                            ? 'bg-[#1A1918] text-[#FAF8F4] border-[#1A1918]'
-                            : 'bg-white text-[#1A1918] border-[#CFC9BC] hover:bg-[#EFEBE2]'
-                        }`}
-                      >
-                        {activeBook.isDisplayBook ? 'Display Book' : 'Set Display'}
-                      </button>
+                      <div className="flex items-center gap-1.5 flex-shrink-0">
+                        {activeBook.pages.length > 0 && (
+                          <button
+                            onClick={() => setReadingBook({ bookId: activeBook.id, initialIndex: 0 })}
+                            className="px-3 py-1.5 text-[9px] uppercase tracking-[0.14em] bg-[#1A1918] text-[#FAF8F4] border border-[#1A1918] hover:bg-[#33312E] flex items-center gap-1 transition-colors"
+                          >
+                            <BookOpen size={11} />
+                            Read
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleSetDisplayBook(activeBook.id)}
+                          className={`px-3 py-1.5 text-[9px] uppercase tracking-[0.14em] border transition-colors ${
+                            activeBook.isDisplayBook
+                              ? 'bg-[#1A1918] text-[#FAF8F4] border-[#1A1918]'
+                              : 'bg-white text-[#1A1918] border-[#CFC9BC] hover:bg-[#EFEBE2]'
+                          }`}
+                        >
+                          {activeBook.isDisplayBook ? 'Display Book' : 'Set Display'}
+                        </button>
+                      </div>
                     </div>
 
                     {activeBook.pages.length === 0 ? (
@@ -954,18 +988,22 @@ export default function App() {
                       </div>
                     ) : (
                       <div className="grid grid-cols-2 gap-3.5">
-                        {activeBook.pages.map((p: any) => {
+                        {activeBook.pages.map((p: any, idx: number) => {
                           const cover = p.collagePhotos?.[0] || p.photoUrl;
                           return (
                             <article
                               key={p.id}
-                              className="bg-white border border-[#DDD7CB] shadow-sm overflow-hidden flex flex-col"
+                              onClick={() => setReadingBook({ bookId: activeBook.id, initialIndex: idx })}
+                              className="bg-white border border-[#DDD7CB] shadow-sm overflow-hidden flex flex-col cursor-pointer hover:border-[#1A1918] transition-colors"
                             >
                               <div className="relative aspect-[3/4] bg-[#ECE8E0]">
                                 <img src={cover} alt={p.caption || 'Page'} className="w-full h-full object-cover" />
                                 <motion.button
                                   whileTap={{ scale: 0.88, rotate: -6 }}
-                                  onClick={() => handleTogglePageVisibility(p.id, p.isPublic)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleTogglePageVisibility(p.id, p.isPublic);
+                                  }}
                                   className="absolute top-2 right-2 px-2 py-0.5 bg-[#FAF8F4]/95 border border-[#CFC9BC] text-[#1A1918] text-[9px] uppercase tracking-[0.12em] flex items-center gap-1 hover:bg-[#1A1918] hover:text-[#FAF8F4] transition-colors"
                                   title="Toggle Public / Private"
                                 >
