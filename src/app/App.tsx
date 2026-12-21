@@ -19,6 +19,7 @@ import {
   QrCode,
   ChevronRight,
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 import { Onboarding, UserProfile } from './components/onboarding';
 import { Discovery } from './components/discovery';
 import { Feed } from './components/feed';
@@ -448,7 +449,7 @@ export default function App() {
     <div className="h-dvh h-screen flex flex-col relative overflow-hidden bg-[#FBF6EE]">
       {/* Version Badge */}
       <div className="absolute top-2 left-2 z-[100] bg-[#1A1918]/75 text-[#FAF8F4] text-[9px] uppercase tracking-[0.12em] px-2 py-0.5 pointer-events-none">
-        v3.4
+        v4.0
       </div>
 
       {/* Shared ISBN Partner Library Modal */}
@@ -470,9 +471,28 @@ export default function App() {
       )}
 
       {/* Modals: Edit Frontpage, New Book, Privacy, Notifications */}
+      <AnimatePresence>
       {activeModal && (
-        <div className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#FFFDF8] border border-amber-200 rounded-3xl shadow-2xl w-full max-w-md p-6 relative max-h-[90vh] overflow-y-auto">
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          style={{ perspective: '1200px' }}
+          onClick={() => setActiveModal(null)}
+          className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <motion.div
+            initial={
+              activeModal === 'isbn'
+                ? { opacity: 0, rotateX: -24, scale: 0.92 }
+                : { opacity: 0, y: 16, scale: 0.96 }
+            }
+            animate={{ opacity: 1, rotateX: 0, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#FAF8F4] border border-[#CFC9BC] shadow-2xl w-full max-w-md p-6 relative max-h-[90vh] overflow-y-auto"
+          >
             <button
               onClick={() => setActiveModal(null)}
               className="absolute top-4 right-4 p-2 rounded-full hover:bg-amber-100 text-stone-600"
@@ -653,9 +673,10 @@ export default function App() {
                 </label>
               </div>
             )}
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       {/* Main Content */}
       <div className="flex-1 min-h-0 overflow-hidden">
@@ -844,12 +865,17 @@ export default function App() {
                       const cloth = clothColors[idx % clothColors.length];
                       const isActive = activeBook?.id === b.id;
                       return (
-                        <button
+                        <motion.button
                           key={b.id}
+                          whileHover={{ y: -8, rotate: -1.5 }}
+                          whileTap={{ scale: 0.96 }}
+                          animate={{
+                            y: isActive ? -12 : 0,
+                            rotate: isActive ? -1 : 0,
+                          }}
+                          transition={{ type: 'spring', stiffness: 340, damping: 22 }}
                           onClick={() => setSelectedBookId(b.id)}
-                          className={`group relative flex-shrink-0 w-[108px] transition-transform duration-200 text-left ${
-                            isActive ? '-translate-y-2.5' : 'hover:-translate-y-1.5'
-                          }`}
+                          className="group relative flex-shrink-0 w-[108px] text-left"
                         >
                           <div
                             className={`${cloth} h-[132px] p-3 flex flex-col justify-between relative shadow-[4px_6px_14px_rgba(26,25,24,0.22)] border-l-[5px] border-black/30 ${
@@ -874,15 +900,23 @@ export default function App() {
                               </div>
                             </div>
                           </div>
-                        </button>
+                        </motion.button>
                       );
                     })}
                   </div>
                 </div>
 
                 {/* Open Active Volume View */}
+                <AnimatePresence mode="wait">
                 {activeBook && (
-                  <div className="p-5 space-y-4">
+                  <motion.div
+                    key={activeBook.id}
+                    initial={{ opacity: 0, y: 12 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ duration: 0.24 }}
+                    className="p-5 space-y-4"
+                  >
                     <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#E6E1D7]">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
@@ -929,14 +963,15 @@ export default function App() {
                             >
                               <div className="relative aspect-[3/4] bg-[#ECE8E0]">
                                 <img src={cover} alt={p.caption || 'Page'} className="w-full h-full object-cover" />
-                                <button
+                                <motion.button
+                                  whileTap={{ scale: 0.88, rotate: -6 }}
                                   onClick={() => handleTogglePageVisibility(p.id, p.isPublic)}
                                   className="absolute top-2 right-2 px-2 py-0.5 bg-[#FAF8F4]/95 border border-[#CFC9BC] text-[#1A1918] text-[9px] uppercase tracking-[0.12em] flex items-center gap-1 hover:bg-[#1A1918] hover:text-[#FAF8F4] transition-colors"
                                   title="Toggle Public / Private"
                                 >
                                   {p.isPublic ? <Globe size={9} /> : <Lock size={9} />}
                                   {p.isPublic ? 'Public' : 'Private'}
-                                </button>
+                                </motion.button>
                                 <span className="absolute bottom-2 left-2 px-1.5 py-0.5 bg-[#1A1918]/75 text-[#FAF8F4] text-[9px] uppercase tracking-[0.12em]">
                                   p. {String(p.pageNumber || 1).padStart(2, '0')}
                                 </span>
@@ -954,8 +989,9 @@ export default function App() {
                         })}
                       </div>
                     )}
-                  </div>
+                  </motion.div>
                 )}
+                </AnimatePresence>
               </section>
 
               {/* Editorial Hairline Settings Ledger */}
@@ -997,56 +1033,64 @@ export default function App() {
       {/* Floating Pill Bottom Navigation (minimal archival charcoal & paper) */}
       <nav className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[120] w-[calc(100%-28px)] max-w-[400px] bg-[#1A1918]/95 backdrop-blur-md border border-[#33312E] rounded-full shadow-[0_12px_32px_rgba(26,25,24,0.3)] px-2.5 py-1.5">
         <div className="flex items-center justify-around h-12 relative">
-          <button
-            onClick={() => navigateToView('feed')}
-            className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-full transition-colors ${
-              currentView === 'feed' ? 'text-[#FAF8F4] bg-white/15' : 'text-[#A6A096] hover:text-[#FAF8F4]'
-            }`}
-          >
-            <Home size={18} />
-            <span className="text-[9px] uppercase tracking-[0.08em]">Pages</span>
-          </button>
+          {([
+            { id: 'feed', label: 'Pages', Icon: Home },
+            { id: 'discover', label: 'Discover', Icon: Compass },
+          ] as const).map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              onClick={() => navigateToView(id)}
+              className={`relative flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-full transition-colors ${
+                currentView === id ? 'text-[#FAF8F4]' : 'text-[#A6A096] hover:text-[#FAF8F4]'
+              }`}
+            >
+              {currentView === id && (
+                <motion.span
+                  layoutId="nav-active-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 bg-white/15 rounded-full"
+                />
+              )}
+              <Icon size={18} className="relative z-10" />
+              <span className="text-[9px] uppercase tracking-[0.08em] relative z-10">{label}</span>
+            </button>
+          ))}
 
-          <button
-            onClick={() => navigateToView('discover')}
-            className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-full transition-colors ${
-              currentView === 'discover' ? 'text-[#FAF8F4] bg-white/15' : 'text-[#A6A096] hover:text-[#FAF8F4]'
-            }`}
-          >
-            <Compass size={18} />
-            <span className="text-[9px] uppercase tracking-[0.08em]">Discover</span>
-          </button>
-
-          <button
+          <motion.button
+            whileTap={{ scale: 0.88, rotate: 90 }}
+            whileHover={{ scale: 1.07 }}
             onClick={() => setShowUploadModal(true)}
-            className="w-10 h-10 bg-[#FAF8F4] text-[#1A1918] rounded-full flex items-center justify-center shadow hover:scale-105 transition-transform flex-shrink-0"
-            title="Write a new page"
+            className="w-10 h-10 bg-[#FAF8F4] text-[#1A1918] rounded-full flex items-center justify-center shadow flex-shrink-0"
+            title="Open mood canvas studio"
           >
             <Plus size={20} strokeWidth={2.2} />
-          </button>
+          </motion.button>
 
-          <button
-            onClick={() => navigateToView('messages')}
-            className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-full transition-colors relative ${
-              currentView === 'messages' ? 'text-[#FAF8F4] bg-white/15' : 'text-[#A6A096] hover:text-[#FAF8F4]'
-            }`}
-          >
-            <MessageCircle size={18} />
-            <span className="text-[9px] uppercase tracking-[0.08em]">Chat</span>
-            {matchesCount > 0 && (
-              <div className="absolute top-1 right-2.5 w-1.5 h-1.5 bg-[#FAF8F4] rounded-full" />
-            )}
-          </button>
-
-          <button
-            onClick={() => navigateToView('frontpage')}
-            className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-full transition-colors ${
-              currentView === 'frontpage' ? 'text-[#FAF8F4] bg-white/15' : 'text-[#A6A096] hover:text-[#FAF8F4]'
-            }`}
-          >
-            <BookOpen size={18} />
-            <span className="text-[9px] uppercase tracking-[0.08em]">Books</span>
-          </button>
+          {([
+            { id: 'messages', label: 'Chat', Icon: MessageCircle },
+            { id: 'frontpage', label: 'Books', Icon: BookOpen },
+          ] as const).map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              onClick={() => navigateToView(id)}
+              className={`relative flex flex-col items-center justify-center gap-0.5 px-3 py-1 rounded-full transition-colors ${
+                currentView === id ? 'text-[#FAF8F4]' : 'text-[#A6A096] hover:text-[#FAF8F4]'
+              }`}
+            >
+              {currentView === id && (
+                <motion.span
+                  layoutId="nav-active-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 bg-white/15 rounded-full"
+                />
+              )}
+              <Icon size={18} className="relative z-10" />
+              <span className="text-[9px] uppercase tracking-[0.08em] relative z-10">{label}</span>
+              {id === 'messages' && matchesCount > 0 && (
+                <div className="absolute top-1 right-2.5 w-1.5 h-1.5 bg-[#FAF8F4] rounded-full z-10" />
+              )}
+            </button>
+          ))}
         </div>
       </nav>
     </div>

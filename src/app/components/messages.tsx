@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Send, ArrowLeft, Loader, MessageCircle, Check, X, Inbox } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 import api, { Message } from '../../services/api';
 
 interface ChatUser {
@@ -277,10 +278,15 @@ export function Messages({ currentUserId }: MessagesProps) {
                 <Inbox size={12} />
                 Incoming Paper Planes ({incoming.length})
               </div>
+              <AnimatePresence initial={false}>
               {incoming.map((req) => (
-                <div
+                <motion.div
                   key={req.matchId}
-                  className="px-5 py-3 flex items-center gap-3 border-t border-[#E6E1D7]"
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, x: -30, height: 0 }}
+                  transition={{ duration: 0.22 }}
+                  className="px-5 py-3 flex items-center gap-3 border-t border-[#E6E1D7] overflow-hidden"
                 >
                   <img
                     src={getUserAvatar(req.user)}
@@ -310,8 +316,9 @@ export function Messages({ currentUserId }: MessagesProps) {
                       <X size={13} />
                     </button>
                   </div>
-                </div>
+                </motion.div>
               ))}
+              </AnimatePresence>
             </div>
           )}
 
@@ -445,7 +452,13 @@ export function Messages({ currentUserId }: MessagesProps) {
                 thread.map((msg) => {
                   const isMine = msg.senderId === currentUserId;
                   return (
-                    <div key={msg.id || msg._id} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
+                    <motion.div
+                      key={msg.id || msg._id}
+                      initial={{ opacity: 0, y: 10, x: isMine ? 10 : -10, scale: 0.97 }}
+                      animate={{ opacity: 1, y: 0, x: 0, scale: 1 }}
+                      transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+                      className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}
+                    >
                       <div
                         className={`max-w-[78%] px-4 py-2.5 border ${
                           isMine
@@ -458,7 +471,7 @@ export function Messages({ currentUserId }: MessagesProps) {
                           {formatTime(msg.createdAt)}
                         </p>
                       </div>
-                    </div>
+                    </motion.div>
                   );
                 })
               )}
@@ -495,13 +508,14 @@ export function Messages({ currentUserId }: MessagesProps) {
                   placeholder={`Write to ${getDisplayName(selectedUser)}...`}
                   className="flex-1 px-4 py-2.5 rounded-full bg-white border border-[#CFC9BC] text-sm font-serif focus:outline-none focus:border-[#1A1918]"
                 />
-                <button
+                <motion.button
+                  whileTap={{ scale: 0.88, x: 3, y: -3 }}
                   type="submit"
                   disabled={!messageText.trim() || sending}
                   className="w-10 h-10 rounded-full bg-[#1A1918] text-[#FAF8F4] flex items-center justify-center disabled:opacity-40 hover:bg-[#33312E] transition-colors flex-shrink-0"
                 >
                   {sending ? <Loader className="animate-spin" size={16} /> : <Send size={16} />}
-                </button>
+                </motion.button>
               </form>
             </div>
           </>

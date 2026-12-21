@@ -238,7 +238,23 @@ export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps)
     const authorId = post.user.id || post.glimpse.userId;
     const isDaily = post.glimpse.pageType === 'daily';
     return (
-      <div className="w-full h-full bg-[#FAF8F4] border border-[#DDD7CB] rounded-r-lg rounded-l-[2px] shadow-[0_14px_40px_rgba(26,25,24,0.14),inset_12px_0_18px_-14px_rgba(26,25,24,0.22)] flex flex-col overflow-hidden select-none">
+      <div className="relative w-full h-full bg-[#FAF8F4] border border-[#DDD7CB] rounded-r-lg rounded-l-[2px] shadow-[0_14px_40px_rgba(26,25,24,0.14),inset_12px_0_18px_-14px_rgba(26,25,24,0.22)] flex flex-col overflow-hidden select-none">
+        {/* Physical Bookmark Ribbon Drop when Kept */}
+        <AnimatePresence>
+          {interactive && post.hasLiked && (
+            <motion.div
+              initial={{ y: -64 }}
+              animate={{ y: 0 }}
+              exit={{ y: -64 }}
+              transition={{ type: 'spring', stiffness: 380, damping: 24 }}
+              className="absolute top-0 right-5 z-20 pointer-events-none"
+            >
+              <svg width="22" height="44" viewBox="0 0 22 44" className="drop-shadow-md">
+                <polygon points="0,0 22,0 22,44 11,34 0,44" fill="#1A1918" />
+              </svg>
+            </motion.div>
+          )}
+        </AnimatePresence>
         {/* Fine Editorial Top Rule / Folio Header */}
         <div className="px-4 py-3 border-b border-[#E6E1D7] flex items-center justify-between gap-3 bg-[#FAF8F4]">
           <button
@@ -559,7 +575,8 @@ export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps)
             {/* Clean Monochrome Editorial Action Bar */}
             <div className="shrink-0 w-full flex items-center justify-between gap-2 pt-1">
               <div className="flex items-center gap-1.5">
-                <button
+                <motion.button
+                  whileTap={{ scale: 0.92, y: 2 }}
                   onClick={handleKeep}
                   title="Keep (save page)"
                   className={`h-10 px-3 border text-[10px] uppercase tracking-[0.12em] flex items-center gap-1.5 transition-colors ${
@@ -570,7 +587,7 @@ export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps)
                 >
                   <Bookmark size={14} fill={current.hasLiked ? 'currentColor' : 'none'} />
                   {current.hasLiked ? 'Kept' : 'Keep'}
-                </button>
+                </motion.button>
 
                 <button
                   onClick={openNotes}
@@ -583,7 +600,8 @@ export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps)
               </div>
 
               <div className="flex items-center gap-1.5">
-                <button
+                <motion.button
+                  whileTap={{ scale: 0.93, rotate: -3 }}
                   onClick={handleTearAndThrow}
                   disabled={animState !== 'idle'}
                   title="Tear page and throw as a paper plane friend request"
@@ -591,9 +609,10 @@ export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps)
                 >
                   <Scissors size={14} />
                   Tear & Send
-                </button>
+                </motion.button>
 
-                <button
+                <motion.button
+                  whileTap={{ scale: 0.94, x: 3 }}
                   onClick={handleTurnPage}
                   disabled={animState !== 'idle'}
                   title="Turn to next page"
@@ -601,7 +620,7 @@ export function Feed({ currentUserName: _cn, currentUserPhoto: _cp }: FeedProps)
                 >
                   Turn
                   <ChevronRight size={14} />
-                </button>
+                </motion.button>
               </div>
             </div>
           </div>

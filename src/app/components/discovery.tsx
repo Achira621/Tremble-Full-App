@@ -84,6 +84,8 @@ export function Discovery(_props: DiscoveryProps) {
   const [partnerCount, setPartnerCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [viewingUserId, setViewingUserId] = useState<string | null>(null);
+  const [shakingId, setShakingId] = useState<string | null>(null);
+  const [resonatingId, setResonatingId] = useState<string | null>(null);
 
   // Paper Plane Bin (incoming partner requests + partner library directory + ISBN finder)
   const [binOpen, setBinOpen] = useState(false);
@@ -184,6 +186,8 @@ export function Discovery(_props: DiscoveryProps) {
   };
 
   const handleTremble = async (id: string) => {
+    setShakingId(id);
+    setTimeout(() => setShakingId((cur) => (cur === id ? null : cur)), 480);
     setItems((prev) =>
       prev.map((item) =>
         item.glimpse.id === id
@@ -218,6 +222,10 @@ export function Discovery(_props: DiscoveryProps) {
     const target = items.find((i) => i.glimpse.id === id);
     if (!target) return;
     const next = !target.hasResonated;
+    if (next) {
+      setResonatingId(id);
+      setTimeout(() => setResonatingId((cur) => (cur === id ? null : cur)), 700);
+    }
     setItems((prev) =>
       prev.map((item) =>
         item.glimpse.id === id
@@ -326,7 +334,18 @@ export function Discovery(_props: DiscoveryProps) {
 
           {/* Top Center: Paper Plane Bin */}
           <div className="flex justify-center">
-            <button
+            <motion.button
+              whileTap={{ scale: 0.93 }}
+              animate={
+                incomingPlanes.length > 0
+                  ? { rotate: [0, -3, 3, -2, 0] }
+                  : { rotate: 0 }
+              }
+              transition={
+                incomingPlanes.length > 0
+                  ? { duration: 0.8, repeat: Infinity, repeatDelay: 3.5 }
+                  : undefined
+              }
               onClick={() => {
                 setBinOpen(true);
                 loadBinData();
@@ -341,11 +360,15 @@ export function Discovery(_props: DiscoveryProps) {
               <Inbox size={14} />
               <span>Plane Bin</span>
               {incomingPlanes.length > 0 && (
-                <span className="ml-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#FAF8F4] text-[#1A1918] text-[9px] font-bold flex items-center justify-center">
+                <motion.span
+                  initial={{ scale: 0 }}
+                  animate={{ scale: 1 }}
+                  className="ml-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#FAF8F4] text-[#1A1918] text-[9px] font-bold flex items-center justify-center"
+                >
                   {incomingPlanes.length}
-                </span>
+                </motion.span>
               )}
-            </button>
+            </motion.button>
           </div>
 
           {/* Right: Refresh */}
@@ -397,8 +420,21 @@ export function Discovery(_props: DiscoveryProps) {
             const isDaily = item.glimpse.pageType === 'daily';
 
             return (
-              <article
+              <motion.article
                 key={item.glimpse.id}
+                initial={{ opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.15 }}
+                animate={
+                  shakingId === item.glimpse.id
+                    ? { x: [0, -6, 6, -4, 4, -2, 0] }
+                    : { x: 0 }
+                }
+                transition={
+                  shakingId === item.glimpse.id
+                    ? { duration: 0.42, ease: 'easeInOut' }
+                    : { duration: 0.35, ease: 'easeOut' }
+                }
                 className="bg-[#FAF8F4] border border-[#DDD7CB] shadow-[0_8px_24px_rgba(26,25,24,0.08)] overflow-hidden"
               >
                 <div className="px-4 py-3 border-b border-[#E6E1D7] flex items-center justify-between gap-3">
@@ -478,7 +514,8 @@ export function Discovery(_props: DiscoveryProps) {
                   {/* Partners Action Bar: Tremble · Resonate · Notes */}
                   <div className="pt-2 border-t border-[#E6E1D7] flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <button
+                      <motion.button
+                        whileTap={{ scale: 0.92 }}
                         onClick={() => handleTremble(item.glimpse.id)}
                         className={`h-9 px-3 border text-[10px] uppercase tracking-[0.12em] flex items-center gap-1.5 transition-colors ${
                           item.hasTrembled
@@ -488,19 +525,28 @@ export function Discovery(_props: DiscoveryProps) {
                       >
                         <Activity size={13} />
                         Tremble {item.glimpse.trembles > 0 ? `(${item.glimpse.trembles})` : ''}
-                      </button>
+                      </motion.button>
 
-                      <button
+                      <motion.button
+                        whileTap={{ scale: 0.92 }}
                         onClick={() => handleResonate(item.glimpse.id)}
-                        className={`h-9 px-3 border text-[10px] uppercase tracking-[0.12em] flex items-center gap-1.5 transition-colors ${
+                        className={`relative overflow-visible h-9 px-3 border text-[10px] uppercase tracking-[0.12em] flex items-center gap-1.5 transition-colors ${
                           item.hasResonated
                             ? 'bg-[#1A1918] border-[#1A1918] text-[#FAF8F4]'
                             : 'bg-white border-[#CFC9BC] text-[#1A1918] hover:bg-[#EAE5DA]'
                         }`}
                       >
+                        {resonatingId === item.glimpse.id && (
+                          <motion.span
+                            initial={{ scale: 0.7, opacity: 0.7 }}
+                            animate={{ scale: 2.1, opacity: 0 }}
+                            transition={{ duration: 0.65, ease: 'easeOut' }}
+                            className="absolute inset-0 border border-[#1A1918] pointer-events-none"
+                          />
+                        )}
                         <Radio size={13} />
                         Resonate {item.glimpse.resonates > 0 ? `(${item.glimpse.resonates})` : ''}
-                      </button>
+                      </motion.button>
                     </div>
 
                     <button
@@ -512,7 +558,7 @@ export function Discovery(_props: DiscoveryProps) {
                     </button>
                   </div>
                 </div>
-              </article>
+              </motion.article>
             );
           })}
         </div>
@@ -590,9 +636,14 @@ export function Discovery(_props: DiscoveryProps) {
                       Your bin is empty right now.
                     </p>
                   ) : (
-                    incomingPlanes.map((plane) => (
-                      <div
+                    <AnimatePresence initial={false}>
+                    {incomingPlanes.map((plane) => (
+                      <motion.div
                         key={plane.matchId}
+                        initial={{ opacity: 0, y: -8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, x: 40, scale: 0.94 }}
+                        transition={{ duration: 0.24 }}
                         className="bg-white border border-[#DED9CF] p-3 space-y-2.5"
                       >
                         <div className="flex items-center gap-3">
@@ -636,8 +687,9 @@ export function Discovery(_props: DiscoveryProps) {
                             <X size={13} />
                           </button>
                         </div>
-                      </div>
-                    ))
+                      </motion.div>
+                    ))}
+                    </AnimatePresence>
                   )}
                 </div>
 

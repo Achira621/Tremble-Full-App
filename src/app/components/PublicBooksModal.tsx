@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { X, Loader, Book, Plane, Grid, Scissors, Check } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 import api from '../../services/api';
 
 interface PublicBooksModalProps {
@@ -50,8 +51,23 @@ export function PublicBooksModal({ userId, onClose }: PublicBooksModalProps) {
   const activeBook = books.find((b) => b.id === activeBookId) || books[0];
 
   return (
-    <div className="fixed inset-0 z-[220] bg-black/55 flex items-center justify-center p-4">
-      <div className="bg-[#FAF8F4] border border-[#CFC9BC] w-full max-w-lg max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      style={{ perspective: '1400px' }}
+      className="fixed inset-0 z-[220] bg-black/55 flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <motion.div
+        initial={{ rotateY: -22, scale: 0.92, opacity: 0, x: -16 }}
+        animate={{ rotateY: 0, scale: 1, opacity: 1, x: 0 }}
+        exit={{ rotateY: 16, scale: 0.94, opacity: 0 }}
+        transition={{ type: 'spring', stiffness: 280, damping: 26 }}
+        style={{ transformOrigin: 'left center' }}
+        onClick={(e) => e.stopPropagation()}
+        className="bg-[#FAF8F4] border border-[#CFC9BC] w-full max-w-lg max-h-[88vh] flex flex-col overflow-hidden shadow-2xl"
+      >
         <div className="px-5 py-4 border-b border-[#E6E1D7] flex items-center justify-between bg-[#FAF8F4]">
           <div>
             <p className="text-[9px] uppercase tracking-[0.18em] text-[#787268]">Partner Library</p>
@@ -85,15 +101,16 @@ export function PublicBooksModal({ userId, onClose }: PublicBooksModalProps) {
                 <p className="text-[10px] uppercase tracking-[0.12em] text-[#787268]">@{frontpage.username}</p>
                 {frontpage.bio && <p className="text-sm font-serif text-[#4E4A44] mt-1.5">{frontpage.bio}</p>}
               </div>
-              <button
+              <motion.button
+                whileTap={{ scale: 0.9, rotate: -4 }}
                 onClick={handleTearRequest}
-                className={`px-3 py-2 text-[10px] uppercase tracking-[0.12em] flex items-center gap-1.5 flex-shrink-0 ${
+                className={`px-3 py-2 text-[10px] uppercase tracking-[0.12em] flex items-center gap-1.5 flex-shrink-0 transition-colors ${
                   torn ? 'border border-[#1A1918] text-[#1A1918]' : 'bg-[#1A1918] text-[#FAF8F4]'
                 }`}
               >
                 {torn ? <Check size={12} /> : <Scissors size={12} />}
                 {torn ? 'Sent' : 'Request'}
-              </button>
+              </motion.button>
             </div>
 
             {/* Public Books Tabs (zero emojis) */}
@@ -102,10 +119,10 @@ export function PublicBooksModal({ userId, onClose }: PublicBooksModalProps) {
                 <button
                   key={book.id}
                   onClick={() => setActiveBookId(book.id)}
-                  className={`flex-shrink-0 px-3 py-2 text-[11px] uppercase tracking-[0.1em] flex items-center gap-1.5 border-b-2 transition-colors ${
+                  className={`relative flex-shrink-0 px-3 py-2 text-[11px] uppercase tracking-[0.1em] flex items-center gap-1.5 transition-colors ${
                     activeBook?.id === book.id
-                      ? 'border-[#1A1918] text-[#1A1918] font-semibold'
-                      : 'border-transparent text-[#787268] hover:text-[#1A1918]'
+                      ? 'text-[#1A1918] font-semibold'
+                      : 'text-[#787268] hover:text-[#1A1918]'
                   }`}
                 >
                   {getBookIcon(book.slug)}
@@ -115,12 +132,27 @@ export function PublicBooksModal({ userId, onClose }: PublicBooksModalProps) {
                       Display
                     </span>
                   )}
+                  {activeBook?.id === book.id && (
+                    <motion.span
+                      layoutId="public-book-tab"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#1A1918]"
+                    />
+                  )}
                 </button>
               ))}
             </div>
 
+            <AnimatePresence mode="wait">
             {activeBook && activeBook.pages.length > 0 ? (
-              <div className="space-y-4">
+              <motion.div
+                key={activeBook.id}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.22 }}
+                className="space-y-4"
+              >
                 {activeBook.pages.map((p: any) => {
                   const imgs: string[] = p.collagePhotos?.length > 0 ? p.collagePhotos : (p.photoUrl ? [p.photoUrl] : []);
                   return (
@@ -153,15 +185,22 @@ export function PublicBooksModal({ userId, onClose }: PublicBooksModalProps) {
                     </div>
                   );
                 })}
-              </div>
+              </motion.div>
             ) : (
-              <p className="text-center py-8 text-xs italic font-serif text-[#787268]">
+              <motion.p
+                key="empty"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="text-center py-8 text-xs italic font-serif text-[#787268]"
+              >
                 No public pages in this book yet.
-              </p>
+              </motion.p>
             )}
+            </AnimatePresence>
           </div>
         )}
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }
