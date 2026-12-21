@@ -309,6 +309,13 @@ export default function App() {
     }
   };
 
+  const handleSetDisplayBook = async (bookId: string) => {
+    setBooks((prev) =>
+      prev.map((b) => ({ ...b, isDisplayBook: b.id === bookId }))
+    );
+    await api.books.setDisplayBook(bookId);
+  };
+
   const handleTogglePageVisibility = async (pageId: string, currentPublic: boolean) => {
     const nextPublic = !currentPublic;
     setBooks((prev) =>
@@ -354,7 +361,7 @@ export default function App() {
     <div className="h-dvh h-screen flex flex-col relative overflow-hidden bg-[#FBF6EE]">
       {/* Version Badge */}
       <div className="absolute top-2 left-2 z-[100] bg-[#1A1918]/75 text-[#FAF8F4] text-[9px] uppercase tracking-[0.12em] px-2 py-0.5 pointer-events-none">
-        v3.0
+        v3.1
       </div>
 
       {/* Two-Part Glimpse Studio (Daily Collage Page + Special Moment) */}
@@ -676,9 +683,23 @@ export default function App() {
                 {/* Active Book Pages */}
                 {activeBook && (
                   <div className="space-y-3">
-                    {activeBook.description && (
-                      <p className="text-xs text-stone-500 italic font-serif">{activeBook.description}</p>
-                    )}
+                    <div className="flex items-center justify-between gap-2">
+                      {activeBook.description ? (
+                        <p className="text-xs text-[#6E6A63] italic font-serif truncate">{activeBook.description}</p>
+                      ) : (
+                        <span />
+                      )}
+                      <button
+                        onClick={() => handleSetDisplayBook(activeBook.id)}
+                        className={`flex-shrink-0 px-3 py-1 text-[10px] uppercase tracking-[0.12em] border transition-colors ${
+                          activeBook.isDisplayBook
+                            ? 'bg-[#1A1918] text-[#FAF8F4] border-[#1A1918]'
+                            : 'bg-white text-[#4E4A44] border-[#CFC9BC] hover:bg-[#EFEBE2]'
+                        }`}
+                      >
+                        {activeBook.isDisplayBook ? 'Display Book' : 'Set as Display Book'}
+                      </button>
+                    </div>
                     {activeBook.pages.length === 0 ? (
                       <div className="text-center py-8 bg-amber-50/50 rounded-2xl border border-dashed border-amber-200">
                         <p className="text-sm text-stone-500">No pages in {activeBook.title} yet.</p>

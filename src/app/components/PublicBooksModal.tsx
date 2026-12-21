@@ -27,10 +27,11 @@ export function PublicBooksModal({ userId, onClose }: PublicBooksModalProps) {
       .then((res) => {
         if (res.success && res.data) {
           setFrontpage(res.data.frontpage);
-          setBooks(res.data.books || []);
-          if (res.data.books && res.data.books.length > 0) {
-            setActiveBookId(res.data.books[0].id);
-          }
+          const list = res.data.books || [];
+          setBooks(list);
+          const displayId = res.data.frontpage?.displayBookId;
+          const preferred = list.find((b: any) => b.id === displayId) || list[0];
+          if (preferred) setActiveBookId(preferred.id);
         }
       })
       .finally(() => setLoading(false));
@@ -109,6 +110,11 @@ export function PublicBooksModal({ userId, onClose }: PublicBooksModalProps) {
                 >
                   {getBookIcon(book.slug)}
                   {book.title} ({book.pageCount})
+                  {book.isDisplayBook && (
+                    <span className="ml-1 px-1.5 py-0.5 text-[8px] uppercase tracking-[0.12em] bg-[#1A1918] text-[#FAF8F4]">
+                      Display
+                    </span>
+                  )}
                 </button>
               ))}
             </div>

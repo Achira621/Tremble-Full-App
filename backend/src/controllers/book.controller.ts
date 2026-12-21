@@ -27,6 +27,35 @@ export async function ensureDefaultBooks(userId: string) {
     return created || [];
 }
 
+export const setDisplayBook = async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+        const userId = req.user.id;
+        const { bookId } = req.params;
+
+        const { data: book } = await insforge.database
+            .from('books')
+            .select('id, title')
+            .eq('id', bookId)
+            .eq('user_id', userId)
+            .single();
+
+        if (!book) {
+            res.status(404).json({ success: false, error: 'Book not found' });
+            return;
+        }
+
+        await insforge.database
+            .from('users')
+            .update({ display_book_id: bookId })
+            .eq('id', userId);
+
+        res.status(200).json({ success: true, displayBookId: bookId });
+    } catch (error: any) {
+        logger.error('Set display book error:', error);
+        res.status(500).json({ success: false, error: error.message || 'Failed to set display book' });
+    }
+};
+
 // @desc    Get current user's books with their pages
 // @route   GET /api/books/my
 // @access  Private
@@ -34,6 +63,8 @@ export const getMyBooks = async (req: AuthRequest, res: Response): Promise<void>
     try {
         const userId = req.user.id;
         const books = await ensureDefaultBooks(userId);
+        const { data: me } = await insforge.database.from('users').select('display_book_id').eq('id', userId).single();
+        const displayBookId = me?.display_book_id || books.find((b: any) => b.slug === 'journal')?.id || books[0]?.id || null;
 
         const { data: pages } = await insforge.database
             .from('glimpses')
@@ -57,6 +88,7 @@ export const getMyBooks = async (req: AuthRequest, res: Response): Promise<void>
                 emoji: book.emoji || '📔',
                 description: book.description || '',
                 isPublic: book.is_public !== false,
+                isDisplayBook: book.id === displayBookId,
                 pageCount: bookPages.length,
                 pages: bookPages.map((p: any) => ({
                     id: p.id,
@@ -139,7 +171,7 @@ export const getUserPublicBooks = async (req: AuthRequest, res: Response): Promi
         const { userId } = req.params;
         const { data: user } = await insforge.database
             .from('users')
-            .select('id, username, full_name, age, bio, interests, photos, profile_photo')
+            .select('id, username, full_name, age, bio, interests, photos, profile_photo, display_book_id')
             .eq('id', userId)
             .single();
 
@@ -175,6 +207,7 @@ export const getUserPublicBooks = async (req: AuthRequest, res: Response): Promi
                 emoji: book.emoji || '📔',
                 description: book.description || '',
                 isPublic: true,
+                isDisplayBook: book.id === (user.display_book_id || journal?.id),
                 pageCount: bookPages.length,
                 pages: bookPages.map((p: any) => ({
                     id: p.id,
@@ -206,6 +239,7 @@ export const getUserPublicBooks = async (req: AuthRequest, res: Response): Promi
                     interests: Array.isArray(user.interests) ? user.interests : [],
                     photos: Array.isArray(user.photos) ? user.photos : [],
                     profilePhoto: user.profile_photo || null,
+                    displayBookId: user.display_book_id || journal?.id || publicBooks[0]?.id || null,
                 },
                 books: enriched,
             },

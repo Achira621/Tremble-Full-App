@@ -183,10 +183,23 @@ export const getFeed = async (req: AuthRequest, res: Response, next: NextFunctio
         const { data: feed, error: feedError } = await query;
         if (feedError) throw feedError;
 
-        // Only public pages appear on other people's Feed; keep newest first
-        const sortedFeed = (feed || [])
-            .filter((item: any) => item.is_public !== false && (Boolean(item.photo_url) || (Array.isArray(item.collage_photos) && item.collage_photos.length > 0)))
-            .sort((a: any, b: any) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+        // Only public pages from OTHER people (shuffled lightly so Feed feels alive & random)
+        const others = (feed || []).filter(
+            (item: any) =>
+                item.is_public !== false &&
+                item.user_id !== userId &&
+                (Boolean(item.photo_url) || (Array.isArray(item.collage_photos) && item.collage_photos.length > 0))
+        );
+        const pool = others.length > 0
+            ? others
+            : (feed || []).filter((item: any) => item.is_public !== false && (Boolean(item.photo_url) || (Array.isArray(item.collage_photos) && item.collage_photos.length > 0)));
+
+        // Fisher-Yates shuffle for genuine random page discovery
+        const sortedFeed = [...pool];
+        for (let i = sortedFeed.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [sortedFeed[i], sortedFeed[j]] = [sortedFeed[j], sortedFeed[i]];
+        }
 
         const formattedFeed = sortedFeed.map((item: any) => {
             const userObj = item.user || {};
@@ -210,6 +223,7 @@ export const getFeed = async (req: AuthRequest, res: Response, next: NextFunctio
                     comments: item.comments || 0,
                     commentCount: item.comments || 0,
                     trembles: item.trembles || 0,
+                    resonates: item.resonates || 0,
                     createdAt: item.created_at,
                 },
                 user: {
@@ -380,6 +394,155 @@ export const trembleGlimpse = async (req: AuthRequest, res: Response, next: Next
 
         const { data: updatedGlimpse } = await insforge.database.from('glimpses').select('trembles').eq('id', id).single();
         res.status(200).json({ success: true, matched: false, trembles: updatedGlimpse?.trembles || 0 });
+    } catch (error) {
+        next(error);
+    }
+};
+
+export const resonateGlimpse = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+        const { id } = req.params;
+        const userId = req.user.id;
+
+        const { data: existing } = await insforge.database
+            .from('glimpse_interactions')
+            .select('*')
+            .eq('glimpse_id', id)
+            .eq('user_id', userId)
+            .eq('interaction_type', 'resonate')
+            .single();
+
+        const { data: glimpse } = await insforge.database
+            .from('glimpses')
+            .select('resonates, user_id')
+            .eq('id', id)
+            .single();
+
+        if (!glimpse) {
+            throw new AppError('Page not found', 404);
+        }
+
+        let resonated = false;
+        let nextCount = glimpse.resonates || 0;
+
+        if (existing) {
+            await insforge.database.from('glimpse_interactions').delete().eq('id', existing.id);
+            nextCount = Math.max(0, nextCount - 1);
+            await insforge.database.from('glimpses').update({ resonates: nextCount }).eq('id', id);
+            resonated = false;
+        } else {
+            await insforge.database.from('glimpse_interactions').insert([{
+                glimpse_id: id,
+                user_id: userId,
+                interaction_type: 'resonate',
+            }]);
+            nextCount += 1;
+            await insforge.database.from('glimpses').update({ resonates: nextCount }).eq('id', id);
+            resonated = true;
+        }
+
+        res.status(200).json({ success: true, resonated, resonates: nextCount });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// ==========================================
+// Friends Feed (Discover tab - downward scroll of accepted friends' public pages)
+// ==========================================
+export const getFriendsFeed = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+        const userId = req.user.id;
+        const limit = parseInt(req.query.limit as string) || 30;
+
+        const { data: matchRows } = await insforge.database
+            .from('matches')
+            .select('user1_id, user2_id')
+            .or(`user1_id.eq.${userId},user2_id.eq.${userId}`)
+            .eq('status', 'matched');
+
+        const friendIds = Array.from(
+            new Set(
+                (matchRows || []).map((m: any) => (m.user1_id === userId ? m.user2_id : m.user1_id)).filter(Boolean)
+            )
+        );
+
+        if (friendIds.length === 0) {
+            res.status(200).json({ success: true, count: 0, friendCount: 0, data: [] });
+            return;
+        }
+
+        const { data: pages, error } = await insforge.database
+            .from('glimpses')
+            .select('id, user_id, book_id, page_type, collage_photos, answers_json, is_public, page_number, photo_url, caption, mood, location, views, likes, comments, trembles, resonates, created_at, user:users!user_id(id, username, full_name, profile_photo, age, display_book_id)')
+            .in('user_id', friendIds)
+            .eq('is_active', true)
+            .order('created_at', { ascending: false })
+            .limit(limit);
+
+        if (error) throw error;
+
+        const { data: myInteractions } = await insforge.database
+            .from('glimpse_interactions')
+            .select('glimpse_id, interaction_type')
+            .eq('user_id', userId);
+
+        const likedSet = new Set<string>();
+        const trembledSet = new Set<string>();
+        const resonatedSet = new Set<string>();
+        for (const row of myInteractions || []) {
+            if (row.interaction_type === 'like') likedSet.add(row.glimpse_id);
+            if (row.interaction_type === 'tremble') trembledSet.add(row.glimpse_id);
+            if (row.interaction_type === 'resonate') resonatedSet.add(row.glimpse_id);
+        }
+
+        const visible = (pages || []).filter(
+            (item: any) =>
+                item.is_public !== false &&
+                (Boolean(item.photo_url) || (Array.isArray(item.collage_photos) && item.collage_photos.length > 0))
+        );
+
+        const formatted = visible.map((item: any) => {
+            const u = item.user || {};
+            return {
+                glimpse: {
+                    id: item.id,
+                    userId: u.id || item.user_id,
+                    bookId: item.book_id || null,
+                    pageType: item.page_type || 'moment',
+                    collagePhotos:
+                        Array.isArray(item.collage_photos) && item.collage_photos.length > 0
+                            ? item.collage_photos
+                            : item.photo_url
+                            ? [item.photo_url]
+                            : [],
+                    answers: Array.isArray(item.answers_json) ? item.answers_json : [],
+                    isPublic: true,
+                    pageNumber: item.page_number || 1,
+                    photoUrl: item.photo_url,
+                    caption: item.caption || '',
+                    mood: item.mood || '',
+                    likes: item.likes || 0,
+                    trembles: item.trembles || 0,
+                    resonates: item.resonates || 0,
+                    commentCount: item.comments || 0,
+                    createdAt: item.created_at,
+                },
+                user: {
+                    id: u.id || item.user_id,
+                    username: u.username,
+                    name: u.full_name || u.username || 'Friend',
+                    profilePhoto: u.profile_photo || null,
+                    age: u.age,
+                    displayBookId: u.display_book_id || null,
+                },
+                hasLiked: likedSet.has(item.id),
+                hasTrembled: trembledSet.has(item.id),
+                hasResonated: resonatedSet.has(item.id),
+            };
+        });
+
+        res.status(200).json({ success: true, count: formatted.length, friendCount: friendIds.length, data: formatted });
     } catch (error) {
         next(error);
     }
